@@ -1,5 +1,11 @@
 # Troubleshooting
 
+### [2026-11-30] Parallel native coding fixtures could share a SQLite directory
+
+- **Context / Symptom:** Windows run `46439221812` stopped in the denial test before any write or denial: `Expected loaded store`. The other 2,042 executed cases passed.
+- **Root Cause:** The guard discarded the startup event, so the exact Windows error is unknown. The fixture did have an isolation defect: parallel tests in one process derived their directories only from the process ID and wall clock and used `create_dir_all`, which silently accepts an existing directory.
+- **Solution:** Add a process-local sequence as in the store tests, exclusively create each fixture root, and report the actual startup event and path on failure. No product permission or storage contract changed. All 75 native coding fixture tests passed locally.
+
 ### [2026-11-30] Wide evolution backtest looked for a compact-only header
 
 - **Context / Symptom:** The integrated 120×36 backtest reported `file activity did not evolve the live request appearance`. The captured terminal already showed `Evolution: Auto` and `Flareon · Fire`; the 60×18 journey passed.

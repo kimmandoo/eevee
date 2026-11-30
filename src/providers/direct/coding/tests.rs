@@ -2,6 +2,7 @@ use super::*;
 use crate::providers::{Agent, ModelSelection};
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 mod delegation_tests;
 mod websocket_tests;
@@ -10,6 +11,7 @@ mod websocket_tests;
 // One batch can persist sixteen artifacts before its next HTTP round; parallel
 // Windows fsyncs must not make the peer disconnect while that work progresses.
 const FIXTURE_WAIT: Duration = Duration::from_secs(30);
+static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     root: PathBuf,
@@ -23,14 +25,16 @@ impl Fixture {
     }
     fn for_operation(paths: &[&str], operation: Operation) -> Self {
         let root = std::env::temp_dir().join(format!(
-            "ev-native-writes-{}-{}",
+            "ev-native-writes-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed),
         ));
-        std::fs::create_dir_all(root.join("project")).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(root.join("project")).unwrap();
         let root = root.canonicalize().unwrap();
         let workspace = Workspace {
             project: root.join("project"),
@@ -53,8 +57,9 @@ impl Fixture {
                 thread::sleep(Duration::from_millis(2));
             }
         };
-        let crate::store::Event::Loaded(project) = next() else {
-            panic!("Expected loaded store")
+        let project = match next() {
+            crate::store::Event::Loaded(project) => project,
+            event => panic!("Expected loaded store at {}: {event:?}", root.display()),
         };
         let owner = crate::store::Attribution::of(&project.partners[0]);
         let mut task = crate::store::Snapshot::empty(workspace.project.to_str().unwrap().into());
