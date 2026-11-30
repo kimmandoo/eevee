@@ -1,6 +1,6 @@
 # Eevee Implementation Plan
 
-Updated2026-11-10. Completed immutable0.1.52 publication with the UI, web-tool, approval and mouse-scroll changes. Published0.1.51 and earlier tags/assets stayed unchanged.
+Updated 2026-12-01. Published and verified 0.1.53 without modifying prior release assets.
 
 Contract: [design rules](DESIGN_RULES.md) and [agent compatibility](AGENT_COMPATIBILITY.md). Live-provider conformance remains distinct from implemented transports and deterministic runtime proof.
 
@@ -9,6 +9,8 @@ Contract: [design rules](DESIGN_RULES.md) and [agent compatibility](AGENT_COMPAT
 1. Retain the already published 0.1.52 UI, permission and provider-web work and integrate the human-only preview, form and composer flow. Verify the official archive digests and executable layouts for every native target.
 2. Exercise managed setup, cache reuse, browser rendering and draft preservation from a clean user environment. Qualify the exact main source using Check and all five native jobs, including the new managed browser journey. A failed or partial run cannot be promoted.
 3. Tag only that source. Promote existing qualified packages, verify every public asset/checksum, and exercise real online installation and a genuine previous-release update without touching the host installation. Record release identity and remaining platform limits.
+
+All three steps passed: native `46440930246` attempt 1, promotion `46445142570`, public release `463527719`. Public package identity, actual setup/rendering and the 0.1.52 upgrade with retained Unicode editing state are recorded in [the checkpoint](WORK_CHECKPOINT.md).
 
 ## Completed delivery — 0.1.52 release (2026-11-10)
 
