@@ -806,29 +806,42 @@ async fn browser(
         .map_or(1455, |a| a.port());
     let mut grant = BrowserGrant::new(port)?;
     let url = grant.authorize_url();
-    println!("OpenAI account sign-in. Open this official link:\r\n{url}\r");
     println!(
-        "Paste the COMPLETE localhost redirect URL here if needed, then Enter. Input is hidden; Esc/Ctrl+C cancels.\r"
+        "OpenAI account sign-in. Use your normal browser for sign-in and MFA. If no tab opens, open this link yourself:\r\n{url}\r"
+    );
+    println!(
+        "Keep Eevee open. After the local callback page appears, close that tab and switch back here; no paste or Enter is needed. Esc/Ctrl+C cancels.\r"
     );
     if listeners.is_empty() {
         println!(
-            "Callback ports unavailable; paste the complete redirect or cancel and choose device authorization.\r"
+            "Callback ports unavailable. After approval, paste this attempt's complete localhost redirect URL here and press Enter (input hidden), or cancel and choose Device login.\r"
+        );
+    } else {
+        println!(
+            "If the browser cannot reach localhost, paste this attempt's COMPLETE localhost redirect URL here, then Enter. Input is hidden; never share it.\r"
         );
     }
-    endpoint.failure.set(Some(OpenAiFailure {
-        stage: "Browser authorization",
-        title: "not completed",
-        reason: "Browser consent or private callback/input did not complete. Start a fresh Browser login, or explicitly choose Device login when localhost is unavailable. No account/workspace-policy cause was established.",
-        status: None,
-        remedy: "Complete this Browser login, or explicitly choose Device if localhost is unavailable.",
-        outcome: Outcome::NotAuthenticated,
-    }));
-    super::open_browser(&url);
+    let callback_error = |outcome| {
+        if outcome == Outcome::NotAuthenticated {
+            endpoint.failed(
+                "Browser authorization",
+                "access not granted",
+                "The matching sign-in response reported an authorization error. No credential was exchanged and no connection settings changed.",
+                None,
+                "Start a fresh Browser login when ready; do not reload or reuse the callback URL.",
+                outcome,
+            )
+        } else {
+            outcome
+        }
+    };
+    let launcher = super::open_browser(&url);
     loop {
+        launcher.report_failure();
         let pasted = terminal.read()?;
         let mut code = match pasted {
             Some(value) => {
-                let result = grant.callback(value.trim())?;
+                let result = grant.callback(value.trim()).map_err(callback_error)?;
                 if result.is_none() {
                     println!(
                         "Redirect not recognized; use this attempt's complete localhost URL.\r"
@@ -844,7 +857,8 @@ async fn browser(
             }
             match listener.accept() {
                 Ok((stream, address)) if address.ip().is_loopback() => {
-                    code = serve(stream, &mut grant, &mut || terminal.check())?
+                    code = serve(stream, &mut grant, &mut || terminal.check())
+                        .map_err(callback_error)?
                 }
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
@@ -852,6 +866,9 @@ async fn browser(
             }
         }
         if let Some(code) = code {
+            println!(
+                "Authorization response received. Checking the OpenAI grant; Eevee will show the result in the terminal. No task sent.\r"
+            );
             return endpoint
                 .exchange(&code, &grant.verifier, &grant.redirect, &mut || {
                     terminal.check()
@@ -887,11 +904,15 @@ pub(super) fn login(method: Method) -> Completion {
             let result = if method == Method::OpenAiDevice {
                 endpoint.device(&mut || terminal.check(), |code| {
                     println!("Open https://auth.openai.com/codex/device and enter: {code}\r");
-                    println!("Use only a code from this login you initiated. Expires in 15 minutes; Esc/Ctrl+C cancels.\r");
+                    println!("Use only a code from this login you initiated. After approving in your browser, switch back here; Eevee will check the grant. Expires in 15 minutes; Esc/Ctrl+C cancels.\r");
                 }).await
             } else { browser(&endpoint, &mut terminal).await };
             failure = endpoint.failure.get();
-            terminal.check()?;
+            super::check_return_input(
+                |wait| terminal.input.read_timeout(wait),
+                terminal.started,
+                terminal.timeout,
+            )?;
             result
         })
     })();

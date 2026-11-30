@@ -882,6 +882,7 @@ impl App {
             && !self.quit_after_save
             && self.confirmation.is_none()
             && self.command_popup.is_none()
+            && self.browser.is_none()
             && self.nickname_editor.is_none()
             && self.cooperation_ui.release.is_none()
             && self.cooperation.journal_discard.is_none()
@@ -2671,7 +2672,6 @@ mod tests {
                 4 => app.cooperation.cancelling = true,
                 5 => {
                     app.composer_menu = Some(composer::Menu {
-                        kind: composer::Kind::Files,
                         start: 0,
                         selected: 0,
                     })

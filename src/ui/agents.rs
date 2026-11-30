@@ -245,7 +245,6 @@ fn notice<'a>(state: &'a crate::app::agents::State, paint: &Paint) -> &'a str {
         "Blank key keeps source. Ctrl+U clears a field; Ctrl+S saves locally without model metadata." => {
             Message::ProvidersPrivateEditing
         }
-        "Login saved; choose model metadata only. No task sent." => Message::ProvidersLoginSaved,
         _ => return &state.notice,
     };
     paint.hint(message)
@@ -1265,11 +1264,10 @@ mod tests {
             state.page = Page::Methods;
             state.notice = reason.into();
             assert_eq!(notice(&state, &paint), reason);
-            state.notice = "Login saved; choose model metadata only. No task sent.".into();
-            assert_eq!(
-                notice(&state, &paint),
-                paint.hint(Message::ProvidersLoginSaved)
-            );
+            for message in [Message::ProvidersLoginSaved, Message::OauthLoginSession] {
+                state.notice = message.text().into();
+                assert_eq!(notice(&state, &paint), paint.hint(message));
+            }
         }
     }
     #[test]

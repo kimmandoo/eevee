@@ -57,7 +57,7 @@ fn only_actual_picker_commits_arm_and_same_form_or_restoration_never_replays() {
     app.load_task(snapshot);
     assert!(app.evolution.transition.is_none());
     assert!(app.evolution_wait(Instant::now()).is_none());
-    app.picker_return_to_eevee();
+    app.picker_select_form(0);
     assert_eq!(app.form(), 0);
     assert!(app.lead().auto_form);
     assert!(app.planning.pending.is_none());

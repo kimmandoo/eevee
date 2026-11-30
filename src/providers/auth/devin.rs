@@ -199,7 +199,9 @@ impl Grant {
             let first = values.next()?;
             values.next().is_none().then_some(first)
         };
-        if one("state") != Some(self.state.as_str()) {
+        if one("state") != Some(self.state.as_str())
+            || one("error").is_some() && one("code").is_some()
+        {
             return Ok(None);
         }
         if one("error").is_some() {
@@ -349,16 +351,19 @@ pub(super) fn login() -> Completion {
             }
         };
         let url = grant.authorize_url();
-        println!("Devin sign-in: {url}\r");
         println!(
-            "Paste the complete redirect URL or code#state after sign-in, then Enter. Input is hidden; raw API keys belong in API-key setup. Esc/Ctrl+C cancels.\r"
+            "Devin sign-in: use your normal browser for sign-in and MFA. If no tab opens, open this link yourself:\r\n{url}\r"
+        );
+        println!(
+            "Keep Eevee open. When you see Eevee's callback page, switch back here. If it cannot be reached, paste this attempt's complete redirect URL or code#state here, then Enter. Input is hidden; Esc/Ctrl+C cancels.\r"
         );
         let _raw = RawInput::new().map_err(|_| Outcome::Failed)?;
         let mut input = crate::platform::input::Input::new().map_err(|_| Outcome::Failed)?;
-        super::open_browser(&url);
+        let launcher = super::open_browser(&url);
         let started = Instant::now();
         let mut paste = String::new();
         loop {
+            launcher.report_failure();
             if INTERRUPTED.load(Ordering::Acquire) {
                 return Err(Outcome::Cancelled);
             }
@@ -386,20 +391,13 @@ pub(super) fn login() -> Completion {
                 }
             }
             if let Some(code) = code {
-                if started.elapsed() >= LOGIN_TIMEOUT {
-                    return Err(Outcome::Expired);
-                }
-                if INTERRUPTED.load(Ordering::Acquire) {
-                    return Err(Outcome::Cancelled);
-                }
-                let credential = exchange(&code, &grant.verifier)?;
-                if INTERRUPTED.load(Ordering::Acquire) {
-                    return Err(Outcome::Cancelled);
-                }
-                if started.elapsed() >= LOGIN_TIMEOUT {
-                    return Err(Outcome::Expired);
-                }
-                return Ok(credential);
+                super::check_return_input(|wait| input.read_timeout(wait), started, LOGIN_TIMEOUT)?;
+                println!(
+                    "Authorization response received. Checking the Devin grant; Eevee will show the result in the terminal. No task sent.\r"
+                );
+                let credential = exchange(&code, &grant.verifier);
+                super::check_return_input(|wait| input.read_timeout(wait), started, LOGIN_TIMEOUT)?;
+                return credential;
             }
             std::thread::sleep(Duration::from_millis(25));
         }
@@ -435,6 +433,7 @@ mod tests {
             "https://evil.invalid/callback?code=private-code&state=private-state",
             "http://127.0.0.1:59653/callback?code=private-code&state=private-state&state=private-state",
             "http://127.0.0.1:59653/callback?code=one&code=two&state=private-state",
+            "http://127.0.0.1:59653/callback?code=one&error=denied&state=private-state",
             "http://127.0.0.1:59653/callback?code=private-code&state=private-state#fragment",
         ] {
             assert!(grant.callback(input).unwrap().is_none());
@@ -461,6 +460,17 @@ mod tests {
                 .as_deref(),
             Some("private-code")
         );
+    }
+
+    #[test]
+    fn matching_devin_denial_consumes_attempt_without_exchanging_or_replaying() {
+        let mut grant = grant();
+        assert_eq!(
+            grant.callback(&format!("{REDIRECT}?error=denied&state=private-state")),
+            Err(Outcome::NotAuthenticated)
+        );
+        assert!(grant.consumed);
+        assert_eq!(grant.callback("private-code#private-state"), Ok(None));
     }
     #[test]
     fn credentials_prefix_jwts_refuse_expiry_and_redact_debug() {

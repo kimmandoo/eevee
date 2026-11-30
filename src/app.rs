@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod artifacts;
+pub mod browser;
 pub mod carryover;
 pub mod commands;
 pub mod composer;
@@ -195,6 +196,7 @@ pub struct App {
     /// Preferred focus, retained even when its pane is temporarily hidden.
     pub focus: Pane,
     pub overlay: Option<Overlay>,
+    pub browser: Option<browser::Panel>,
     pub goal: String,
     pub input: String,
     /// UTF-8 byte offset at a grapheme boundary in the local goal draft.
@@ -217,7 +219,7 @@ pub struct App {
     /// Latest explicit store-global text density, retained through hydration.
     pub density_choice: Option<store::TextDensity>,
     pub motion_visuals: bool,
-    composer_catalogue: bool,
+    pub(super) composer_catalogue: bool,
     composer_return: Option<store::EditorField>,
     composer_return_owner: Option<(i64, i64)>,
     temporary_editor_return: Option<EditorReturn>,
@@ -380,6 +382,7 @@ impl App {
             selected: 0,
             focus: Pane::Workspace,
             overlay: None,
+            browser: None,
             goal: String::new(),
             input: String::new(),
             cursor: 0,

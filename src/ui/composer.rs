@@ -4,6 +4,8 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Clear, Paragraph},
 };
+use std::borrow::Cow;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Paint, clipped, panel, row, text};
 use crate::{
@@ -11,6 +13,47 @@ use crate::{
     config::Config,
     messages::{Message, Template},
 };
+
+/// Both pickers edit at the end of the query. Keep that end visible, without
+/// splitting a wide or combining grapheme to make room for the result count.
+fn query_row(frame: &mut Frame, area: Rect, prefix: &str, query: &str, range: &str, paint: &Paint) {
+    let range_width = Span::raw(range).width().min(area.width as usize) as u16;
+    let width = area
+        .width
+        .saturating_sub(range_width)
+        .saturating_sub(u16::from(range_width > 0));
+    let mut start = query.len();
+    let mut cells = 1; // '/' or '@'
+    for (index, grapheme) in query.grapheme_indices(true).rev() {
+        let next = cells + Span::raw(grapheme).width();
+        if next > width as usize {
+            break;
+        }
+        cells = next;
+        start = index;
+    }
+    let marker = if start == 0 { prefix } else { "…" };
+    text(
+        frame,
+        Rect::new(area.x, area.y, width.min(1), 1),
+        marker,
+        paint.accent,
+    );
+    if width > 1 {
+        text(
+            frame,
+            Rect::new(area.x + 1, area.y, width - 1, 1),
+            &query[start..],
+            paint.accent,
+        );
+    }
+    text(
+        frame,
+        Rect::new(area.right() - range_width, area.y, range_width, 1),
+        range,
+        paint.muted,
+    );
+}
 
 pub(super) fn render(frame: &mut Frame, area: Rect, app: &App, config: &Config, paint: &Paint) {
     let Some(menu) = app.composer_menu else {
@@ -29,39 +72,65 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &App, config: &Config, 
     let content = block.inner(area);
     frame.render_widget(block, area);
     let rows = content.height.saturating_sub(2) as usize;
-    let count = app.composer_candidates().count();
+    let status = if app.task_id <= 0 {
+        Some(paint.hint(Message::ProvidersComposerSavingLocalDraftBeforeSelectingContext))
+    } else if app.composer_catalogue || app.sources.busy() {
+        Some(paint.hint(Message::ProvidersComposerFindingEligibleRepositoryFiles))
+    } else if !app.sources.error.is_empty() {
+        Some(app.sources.error.as_str())
+    } else {
+        None
+    };
+    let count = if status.is_none() {
+        app.composer_candidates().count()
+    } else {
+        0
+    };
     let start = menu
         .selected
         .saturating_sub(rows / 2)
         .min(count.saturating_sub(rows));
-    if count == 0 || app.sources.busy() || app.task_id <= 0 || !app.sources.error.is_empty() {
-        let status = if app.task_id <= 0 {
-            paint.hint(Message::ProvidersComposerSavingLocalDraftBeforeSelectingContext)
-        } else if app.sources.busy() {
-            paint.hint(Message::ProvidersComposerFindingEligibleRepositoryFiles)
-        } else if !app.sources.error.is_empty() {
-            &app.sources.error
-        } else {
+    let range = if status.is_some() {
+        Cow::Borrowed("")
+    } else if count == 0 {
+        Cow::Borrowed(paint.hint(Message::ProvidersComposer0Matches))
+    } else {
+        Cow::Owned(paint.format(
+            Template::ProvidersComposerFilesRange,
+            &[
+                ("first", &(start + 1).to_string()),
+                ("last", &(start + rows).min(count).to_string()),
+                ("count", &count.to_string()),
+            ],
+        ))
+    };
+    query_row(
+        frame,
+        row(content, 0, 1),
+        "@",
+        app.composer_query(),
+        &range,
+        paint,
+    );
+    if count == 0 {
+        let message = status.unwrap_or_else(|| {
             paint.hint(Message::ProvidersComposerNoEligibleMatchesIgnoredBinaryLinkedFiles)
-        };
-        text(frame, row(content, 0, rows as u16), status, paint.muted);
+        });
+        text(frame, row(content, 1, rows as u16), message, paint.muted);
     } else {
         for (visible, index) in app.composer_candidates().skip(start).take(rows).enumerate() {
+            let attached = app.sources.file_attachment(index).is_some();
             let selected = start + visible == menu.selected;
             let style = if selected {
                 paint.selected
-            } else if app.sources.file_attachment(index).is_some() {
+            } else if attached {
                 paint.accent
             } else {
                 paint.surface
             };
             let label = format!(
                 "[{}] {:?}",
-                if app.sources.file_attachment(index).is_some() {
-                    "+"
-                } else {
-                    " "
-                },
+                if attached { "+" } else { " " },
                 app.sources.files[index].path
             );
             let reason = app
@@ -78,7 +147,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &App, config: &Config, 
                     Span::styled(if selected { "> " } else { "  " }, style),
                     Span::styled(clipped(&label, path_width as usize), style),
                 ])),
-                row(content, visible as u16, 1),
+                row(content, visible as u16 + 1, 1),
             );
             if let Some(reason) = reason {
                 text(
@@ -86,7 +155,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &App, config: &Config, 
                     Rect {
                         x: content.right() - reason_width,
                         width: reason_width,
-                        ..row(content, visible as u16, 1)
+                        ..row(content, visible as u16 + 1, 1)
                     },
                     reason,
                     style,
@@ -96,26 +165,12 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &App, config: &Config, 
     }
     text(
         frame,
-        row(content, content.height.saturating_sub(2), 1),
-        &if count == 0 {
-            paint.hint(Message::ProvidersComposer0Matches).to_owned()
-        } else {
-            let (first, last) = (start + 1, (start + rows).min(count));
-            paint.format(
-                Template::ProvidersComposerFilesRange,
-                &[
-                    ("first", &first.to_string()),
-                    ("last", &last.to_string()),
-                    ("count", &count.to_string()),
-                ],
-            )
-        },
-        paint.muted,
-    );
-    text(
-        frame,
         row(content, content.height.saturating_sub(1), 1),
-        paint.hint(Message::ProvidersComposerEnterReviewAttachDelRemoveEscKeep),
+        paint.hint(if count == 0 {
+            Message::ProvidersComposerEscKeepDraft
+        } else {
+            Message::ProvidersComposerEnterReviewAttachDelRemoveEscKeep
+        }),
         paint.muted,
     );
 }
@@ -204,32 +259,11 @@ pub(super) fn commands(frame: &mut Frame, area: Rect, app: &App, config: &Config
         .min(count.saturating_sub(rows));
     let end = (start + rows).min(count);
     let range = if count == 0 {
-        paint.hint(Message::ProvidersComposer0Matches).to_owned()
+        Cow::Borrowed(paint.hint(Message::ProvidersComposer0Matches))
     } else {
-        format!("{}-{end}/{count}", start + 1)
+        Cow::Owned(format!("{}-{end}/{count}", start + 1))
     };
-    let query_width = content
-        .width
-        .saturating_sub(Span::raw(range.as_str()).width() as u16 + 1);
-    text(
-        frame,
-        Rect {
-            width: query_width,
-            ..row(content, 0, 1)
-        },
-        &clipped(&format!("/{}", popup.query), query_width as usize),
-        paint.accent,
-    );
-    text(
-        frame,
-        Rect {
-            x: content.x + query_width + 1,
-            width: content.width.saturating_sub(query_width + 1),
-            ..row(content, 0, 1)
-        },
-        &range,
-        paint.muted,
-    );
+    query_row(frame, row(content, 0, 1), "/", &popup.query, &range, paint);
     let command_width = popup
         .candidates()
         .map(|choice| choice.command.len() + 1)

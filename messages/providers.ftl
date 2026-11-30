@@ -480,6 +480,8 @@ providers-composer-0-matches = { "0 matches" }
 
 providers-composer-enter-review-attach-del-remove-esc-keep = { "Enter Review/attach / Del Remove / Esc Keep draft" }
 
+providers-composer-esc-keep-draft = { "Esc Keep draft" }
+
 providers-composer-commands-type-to-search = { " / Commands / type to search " }
 
 providers-composer-use-exact-model = { "Use exact model" }

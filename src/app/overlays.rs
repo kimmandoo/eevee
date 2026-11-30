@@ -14,6 +14,14 @@ impl App {
         }
     }
 
+    pub fn picker_form(&self) -> usize {
+        if self.form_return_selected {
+            0
+        } else {
+            self.selected.min(FORMS.len() - 1)
+        }
+    }
+
     pub(super) fn overlay_frame(&self) -> Option<OverlayFrame> {
         self.overlay.map(|overlay| OverlayFrame {
             overlay,
@@ -124,7 +132,7 @@ impl App {
         }
         if overlay == Overlay::Preview {
             self.preview_form = if self.overlay == Some(Overlay::Forms) {
-                self.selected
+                self.picker_form()
             } else {
                 self.form()
             };
@@ -383,14 +391,10 @@ impl App {
             self.open_overlay(Overlay::Forms);
             return true;
         }
-        if overlay == Overlay::Party && key == KeyCode::Char('a') {
-            self.request_add_partner();
-            return true;
+        if overlay != Overlay::Forms {
+            return self.scroll_key(key);
         }
-        let count = match overlay {
-            Overlay::Forms => FORMS.len(),
-            _ => return self.scroll_key(key),
-        };
+        let count = FORMS.len();
         if key == KeyCode::Char('d') {
             return self.command("suggestion-dismiss");
         }
@@ -399,22 +403,29 @@ impl App {
             return true;
         }
         let previous = self.selected;
-        let grid =
-            overlay == Overlay::Forms && self.width >= 90 && self.height >= 30 && !self.linear;
-        let vertical_step = if grid { 3 } else { 1 };
+        let vertical_step = if self.width >= 90 && self.height >= 30 && !self.linear {
+            3
+        } else {
+            1
+        };
         if self.form_return_selected {
             match key {
                 KeyCode::Enter => {
-                    self.picker_return_to_eevee();
+                    self.picker_select_form(0);
                     return true;
                 }
                 KeyCode::Down | KeyCode::Left | KeyCode::Right => {
                     self.form_return_selected = false;
-                    self.selected = 0;
+                    self.selected %= vertical_step;
                     self.save_selection();
                     return true;
                 }
-                KeyCode::End => self.form_return_selected = false,
+                KeyCode::End => {
+                    self.form_return_selected = false;
+                    self.selected = count - 1;
+                    self.save_selection();
+                    return true;
+                }
                 _ => return false,
             }
         }
@@ -425,12 +436,8 @@ impl App {
             }
             KeyCode::Up => self.selected -= vertical_step,
             KeyCode::Down => self.selected = (self.selected + vertical_step) % count,
-            KeyCode::Left if overlay == Overlay::Forms => {
-                self.selected = (self.selected + count - 1) % count
-            }
-            KeyCode::Right if overlay == Overlay::Forms => {
-                self.selected = (self.selected + 1) % count
-            }
+            KeyCode::Left => self.selected = (self.selected + count - 1) % count,
+            KeyCode::Right => self.selected = (self.selected + 1) % count,
             KeyCode::Home => {
                 self.form_return_selected = true;
                 return true;

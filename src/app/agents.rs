@@ -2,6 +2,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::{
+    messages::Message,
     providers::Agent,
     providers::agent::{Event, Profile, Request},
 };
@@ -411,6 +412,21 @@ impl State {
             .map_or(self.login_persist, |intent| intent.persist)
     }
 
+    fn native_login_applied(&mut self, agent: Agent, persist: bool) {
+        if let Some(outcome) = self.outcomes.get_mut(agent.index()) {
+            *outcome = None;
+        }
+        self.use_for_task = Some(agent.index());
+        self.pick = Some("model");
+        self.notice = if persist {
+            Message::ProvidersLoginSaved
+        } else {
+            Message::OauthLoginSession
+        }
+        .text()
+        .into();
+    }
+
     /// Consume only the exact reviewed login; never infer a route from returned credentials.
     pub fn finish_openai_login(
         &mut self,
@@ -475,12 +491,7 @@ impl State {
                     *profile = crate::providers::direct::config::profile(Agent::ChatGPT);
                 }
                 if applied.durable {
-                    if let Some(outcome) = self.outcomes.get_mut(Agent::ChatGPT.index()) {
-                        *outcome = None;
-                    }
-                    self.use_for_task = Some(Agent::ChatGPT.index());
-                    self.pick = Some("model");
-                    self.notice = "Login saved; choose model metadata only. No task sent.".into();
+                    self.native_login_applied(Agent::ChatGPT, intent.persist);
                 } else {
                     self.native_login_failed(crate::providers::auth::Outcome::Failed, "Settings changed but disk durability is unconfirmed. Inspect Account > Advanced settings before continuing; restart restoration is not confirmed. No task was sent.".into(), NativeLoginIssue::Save);
                 }
@@ -523,13 +534,22 @@ impl State {
                     .into();
             return;
         }
-        if outcome != Outcome::Authenticated {
-            self.auth_returned(Agent::Devin.index(), outcome);
-            return;
-        }
-        let Some(credential) = credential else {
-            self.auth_returned(Agent::Devin.index(), Outcome::Failed);
-            return;
+        let credential = match (outcome, credential) {
+            (Outcome::Authenticated, Some(credential)) => credential,
+            (outcome, _) => {
+                let (outcome, message) = match outcome {
+                    Outcome::NotAuthenticated => (outcome, Message::OauthDevinDenied),
+                    Outcome::Cancelled => (outcome, Message::OauthDevinCancelled),
+                    Outcome::Expired => (outcome, Message::OauthDevinExpired),
+                    Outcome::Authenticated => (Outcome::Failed, Message::OauthDevinIncomplete),
+                    _ => (outcome, Message::OauthDevinIncomplete),
+                };
+                self.auth_returned(Agent::Devin.index(), outcome);
+                self.page = Page::Account;
+                self.family_choice = 0;
+                self.notice = message.text().into();
+                return;
+            }
         };
         match crate::providers::direct::config::apply_devin_login(credential, intent.persist) {
             Ok(applied) => {
@@ -543,19 +563,16 @@ impl State {
                 self.page = Page::Account;
                 self.family_choice = 0;
                 if applied.durable {
-                    if let Some(outcome) = self.outcomes.get_mut(Agent::Devin.index()) {
-                        *outcome = None;
-                    }
-                    self.use_for_task = Some(Agent::Devin.index());
-                    self.pick = Some("model");
-                    self.notice = "Login saved; choose model metadata only. No task sent.".into();
+                    self.native_login_applied(Agent::Devin, intent.persist);
                 } else {
                     self.auth_returned(Agent::Devin.index(), Outcome::Failed);
+                    self.page = Page::Account;
                     self.notice = "Settings changed but disk durability is unconfirmed. Inspect Advanced settings before continuing; no task was sent.".into();
                 }
             }
             Err(reason) => {
                 self.auth_returned(Agent::Devin.index(), Outcome::Failed);
+                self.page = Page::Account;
                 self.notice = reason;
             }
         }
@@ -3087,6 +3104,22 @@ mod tests {
         app.update(back);
         assert_eq!(app.agents.page, Page::Providers);
         assert_eq!((&*app.input, app.cursor), ("retained request", 4));
+    }
+
+    #[test]
+    fn native_login_receipt_names_the_approved_storage_before_model_selection() {
+        for agent in [Agent::ChatGPT, Agent::Devin] {
+            for (persist, message) in [
+                (true, Message::ProvidersLoginSaved),
+                (false, Message::OauthLoginSession),
+            ] {
+                let mut state = discovered();
+                state.native_login_applied(agent, persist);
+                assert_eq!(state.notice, message.text());
+                assert_eq!(state.use_for_task, Some(agent.index()));
+                assert_eq!(state.pick, Some("model"));
+            }
+        }
     }
 
     fn approved_native_login(persist: bool) -> (State, crate::providers::auth::Plan, u64) {

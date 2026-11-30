@@ -83,6 +83,32 @@ impl App {
                 self.records.invalidate_review();
                 true
             }
+            Event::Key(key) if self.browser.is_some() => {
+                if key.kind == KeyEventKind::Release {
+                    return false;
+                }
+                if key.code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL {
+                    if key.kind != KeyEventKind::Press {
+                        return false;
+                    }
+                    self.browser = None;
+                    self.request_quit();
+                } else if self.width < 60 || self.height < 18 {
+                    if key.code == KeyCode::Esc {
+                        self.browser = None;
+                    }
+                } else if self.browser.as_mut().is_some_and(|panel| panel.key(key)) {
+                    self.browser = None;
+                }
+                true
+            }
+            Event::Paste(text) if self.browser.is_some() => {
+                if self.width >= 60 && self.height >= 18 {
+                    self.browser.as_mut().expect("open browser").paste(&text);
+                }
+                true
+            }
+            Event::Mouse(_) if self.browser.is_some() => false,
             Event::Paste(_)
                 if self.formation_inspector_active() || self.held_inspection_active() =>
             {

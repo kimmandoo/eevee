@@ -15,7 +15,11 @@ pub(super) struct Motion {
 impl App {
     pub(super) fn picker_select_form(&mut self, form: usize) {
         let from = self.form();
-        self.request_navigation(execution::Action::SelectForm(form));
+        if form == 0 {
+            self.request_return_to_eevee();
+        } else {
+            self.request_navigation(execution::Action::SelectForm(form));
+        }
         // Deferred work never queues a transition. Only the synchronous picker
         // commit can arm it, after all ordinary navigation/ownership guards.
         if from != self.form() {
@@ -26,22 +30,17 @@ impl App {
     /// Let Eevee choose again at the next Send while keeping the current
     /// appearance. Mode affects only future Sends, never drafts or running work.
     pub(super) fn enable_auto_form(&mut self) {
-        if self.lead.auto_form {
-            self.notice = "Auto is already on: Eevee picks the form at Send.".into();
-            return;
+        if !self.lead.auto_form {
+            if self.planning.owns_work() || self.pending_request.is_some() {
+                self.notice =
+                    "This request keeps its pinned form. Enable Auto after it finishes.".into();
+                return;
+            }
+            self.lead.auto_form = true;
+            self.changed_task();
         }
-        self.lead.auto_form = true;
-        self.changed_task();
-        self.notice =
-            "Auto on: Send selects the focus role, with at most one in-flight adaptation; appearance kept.".into();
-    }
-
-    pub(super) fn picker_return_to_eevee(&mut self) {
-        let from = self.form();
-        self.request_return_to_eevee();
-        if from != self.form() {
-            self.arm_picker_motion(Instant::now());
-        }
+        self.close_overlay();
+        self.notice = "Auto on for the next Send. Current form kept.".into();
     }
 
     pub(super) fn arm_picker_motion(&mut self, now: Instant) {

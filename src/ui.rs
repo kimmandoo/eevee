@@ -2,6 +2,7 @@ mod agents;
 mod artifacts;
 pub mod artwork;
 mod bag;
+mod browser;
 mod chips;
 mod chrome;
 mod composer;
@@ -337,6 +338,7 @@ pub fn portrait_targets(app: &App, area: Rect, targets: &mut Vec<(usize, Rect)>)
             EditorField::Criteria | EditorField::Command
         );
     if area.width < 60
+        || app.browser.is_some()
         || area.height < 18
         || modal_editor
         || app.confirmation.is_some()
@@ -353,7 +355,7 @@ pub fn portrait_targets(app: &App, area: Rect, targets: &mut Vec<(usize, Rect)>)
                 targets
                     .extend((0..9).map(|index| (index, thumbnail(grid_cell(inner(picker), index)))))
             } else {
-                targets.push((app.selected.min(8), compact_picker_portrait(picker)));
+                targets.push((app.picker_form(), compact_picker_portrait(picker)));
             }
         }
         Some(Overlay::Companion) => targets.push((app.form(), portrait(drawer(area)))),
@@ -408,6 +410,7 @@ fn render_content(
     let area = frame.area();
     app.confirmation_reviewed = false;
     let consent_obscured = app.command_popup.is_some()
+        || app.browser.is_some()
         || app.nickname_editor.is_some()
         || app.confirmation.is_some()
         || app.composer_menu.is_some()
@@ -431,6 +434,46 @@ fn render_content(
     let form = &FORMS[app.form().min(8)];
     let paint = Paint::new(config, form, app.form().min(8));
     frame.render_widget(Block::default().style(paint.base), area);
+    if app.browser.is_some() {
+        app.planning.invalidate_review();
+        if area.width < 60 || area.height < 18 {
+            text(
+                frame,
+                area,
+                "Browser paused · resize to 60×18 | Esc Back",
+                paint.muted,
+            );
+            return;
+        }
+        let mut browser_area = if area.width >= 120 {
+            let left = Rect::new(area.x, area.y, area.width / 2, area.height);
+            let home = shell(left, true, Pane::Workspace);
+            header(frame, home.header, app, config, &paint);
+            if app.response_on_home() {
+                planning::render_workspace(frame, home.workspace, app, &paint);
+            } else {
+                workspace(frame, home.workspace, app, &paint);
+            }
+            composer_input(frame, home.composer, app, config, &paint);
+            Rect::new(left.right(), area.y, area.width - left.width, area.height)
+        } else {
+            area
+        };
+        if app.approval_count() > 0 {
+            text(
+                frame,
+                row(browser_area, 0, 1),
+                "Review waiting in Eevee · Esc to return",
+                paint.accent,
+            );
+            browser_area.y += 1;
+            browser_area.height -= 1;
+        }
+        if let Some(panel) = &app.browser {
+            browser::render(frame, browser_area, panel, config, &paint);
+        }
+        return;
+    }
     if area.width < 60 || area.height < 18 {
         let review_area = row(area, 0, area.height.saturating_sub(1));
         app.agents.affirmative = false;
@@ -698,11 +741,11 @@ fn forms(
     let content = block.inner(area);
     frame.render_widget(block, area);
     let current = FORMS[app.form()].name;
-    // The mode decides who picks the form at Send; say it and how to change it.
+    // Distinguish the active form from a preview without repeating its name.
     let mode = if app.lead().auto_form {
-        "Auto".to_owned()
+        "Auto · follows plan"
     } else {
-        "Pinned".to_owned()
+        "Pinned"
     };
     let heading = match (app.visible_suggestion(), grid) {
         (Some(suggestion), false) => format!(
@@ -727,7 +770,7 @@ fn forms(
             paint.accent
         },
     );
-    let selected = app.selected.min(8);
+    let selected = app.picker_form();
     let form_selected = !app.form_return_selected;
     let suggested = app.visible_suggestion().map(|suggestion| suggestion.form);
     if grid {
@@ -1806,6 +1849,7 @@ fn composer_input(frame: &mut Frame, area: Rect, app: &App, config: &Config, pai
     if editing
         && app.overlay.is_none()
         && app.command_popup.is_none()
+        && app.browser.is_none()
         && app.composer_menu.is_none()
         && app.confirmation.is_none()
         && input.width > 0

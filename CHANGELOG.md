@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30
+
+- fix(composer): kept long command and file searches visible while typing, restored grapheme-safe command deletion and Backspace-to-return, and made pasted file filters and newlines continue from the current draft without stale selections.
+- fix(forms): aligned the intake preview and Eevee selection with the guarded return action, removed duplicate mode labels, and returned directly to the invoking surface after enabling Auto without changing a pending request's form.
+- feat(browser): added an on-demand Chromium drawer for inspecting a local web app or reading linked documents without sending the page to a model, borrowing a signed-in profile or replacing the current draft.
+- fix(auth): distinguished a received browser callback from a completed sign-in, surfaced system browser launch failures without ending the attempt, and reported whether the credential was saved or kept for the current session.
+
 ## 2026-11-10
 
 ### 0.1.52

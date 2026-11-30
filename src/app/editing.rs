@@ -89,6 +89,14 @@ impl App {
         if inserted.is_empty() {
             return self.input_truncated != was_truncated;
         }
+        if let Some(menu) = &mut self.composer_menu {
+            if inserted.contains('\n') {
+                self.composer_menu = None;
+                self.composer_catalogue = false;
+            } else {
+                menu.selected = 0;
+            }
+        }
         self.input.insert_str(self.cursor, &inserted);
         self.sources.clear_wire_request();
         self.cursor += inserted.len();

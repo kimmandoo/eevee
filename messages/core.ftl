@@ -133,7 +133,7 @@ core-request-control = { "Enter Send | Ctrl+N Newline | Ctrl+S Draft | / Command
 
 core-task-fact-control = { "Enter Save fact | Ctrl+N Newline | Esc Draft" }
 
-core-forms-control = { "Arrows Preview | Home Intake | Enter Select | a Auto | Esc Back" }
+core-forms-control = { "Arrows Browse | Home Eevee | Enter Pick | a Auto | Esc Back" }
 
 core-criteria-control-compact = { "Enter Toggle | /criteria-edit | /complete | Esc Back" }
 

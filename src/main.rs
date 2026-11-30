@@ -553,6 +553,10 @@ fn run(config: Config) -> io::Result<()> {
                 || outstanding_repo > 0
                 || outstanding_sources > 0
                 || outstanding_agents > 0
+                || app
+                    .browser
+                    .as_ref()
+                    .is_some_and(app::browser::Panel::loading)
                 || app.agents.pending.is_some()
                 || artwork_worker.busy()
                 || app.images_pending.is_some()
@@ -609,6 +613,7 @@ fn run(config: Config) -> io::Result<()> {
             if let Some(event) = event {
                 dirty |= app.update(event);
             }
+            dirty |= app.browser.as_mut().is_some_and(app::browser::Panel::poll);
             for index in 0..64 {
                 let Some(event) = artwork_worker.try_event() else {
                     break;
@@ -718,6 +723,7 @@ fn run(config: Config) -> io::Result<()> {
                 && app.width >= 60
                 && app.height >= 18
                 && matches!(app.overlay, None | Some(app::Overlay::Planning))
+                && app.browser.is_none()
                 && app.confirmation.is_none()
                 && app.planning.activity_label().is_some();
             if animate {

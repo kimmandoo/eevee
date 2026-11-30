@@ -726,6 +726,37 @@ impl Drop for RawInput {
         let _ = crossterm::terminal::disable_raw_mode();
     }
 }
+fn cancel_key(key: crossterm::event::KeyEvent) -> bool {
+    use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+    key.kind != KeyEventKind::Release
+        && (key.code == KeyCode::Esc
+            || key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
+}
+
+/// After binding a response, further text is neither another callback nor a
+/// command for the resumed TUI. Give a lone raw Escape time to decode even
+/// when it arrived during a blocking token exchange.
+fn check_return_input(
+    mut read: impl FnMut(Duration) -> io::Result<Option<crossterm::event::Event>>,
+    started: Instant,
+    timeout: Duration,
+) -> Result<(), Outcome> {
+    loop {
+        let event = read(Duration::from_millis(75)).map_err(|_| Outcome::Failed)?;
+        if INTERRUPTED.load(Ordering::Acquire)
+            || matches!(event, Some(crossterm::event::Event::Key(key)) if cancel_key(key))
+        {
+            return Err(Outcome::Cancelled);
+        }
+        if started.elapsed() >= timeout {
+            return Err(Outcome::Expired);
+        }
+        if event.is_none() {
+            return Ok(());
+        }
+    }
+}
+
 /// Drain a buffered paste promptly, with bounded work per cancellation poll.
 /// Unbracketed redirects arrive as Key events, not one Paste event; handling
 /// only one per 25ms makes a long manual redirect appear stuck.
@@ -736,11 +767,8 @@ fn read_input(
     use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
     for _ in 0..256 {
         match read().map_err(|_| Outcome::Failed)? {
+            Some(Event::Key(key)) if cancel_key(key) => return Err(Outcome::Cancelled),
             Some(Event::Key(key)) if key.kind != KeyEventKind::Release => match key.code {
-                KeyCode::Esc => return Err(Outcome::Cancelled),
-                KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                    return Err(Outcome::Cancelled);
-                }
                 KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                     paste.clear();
                 }
@@ -778,9 +806,48 @@ fn read_input(
     }
     Ok(None)
 }
-pub(super) fn open_browser(url: &str) {
+/// Only the terminal that owns this attempt may report a launch failure. A
+/// desktop opener may stay alive until the browser closes, so never wait on
+/// it in the callback/input loop or print from a thread after the TUI resumes.
+struct BrowserLaunch(std::sync::mpsc::Receiver<()>);
+
+impl BrowserLaunch {
+    fn report_failure(&self) {
+        if self.0.try_recv().is_ok() {
+            println!(
+                "The system browser launcher failed. Open the sign-in link above in your normal browser, or press Esc to cancel. This attempt is still waiting.\r"
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn launch_with(mut command: Command) -> BrowserLaunch {
+    let (failed, result) = std::sync::mpsc::channel();
+    // Never let an opener echo the private URL or consume callback input.
+    match command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                if !child.wait().is_ok_and(|status| status.success()) {
+                    let _ = failed.send(());
+                }
+            });
+        }
+        Err(_) => {
+            let _ = failed.send(());
+        }
+    }
+    BrowserLaunch(result)
+}
+
+fn open_browser(url: &str) -> BrowserLaunch {
     #[cfg(windows)]
-    let failed = {
+    {
         use windows_sys::Win32::UI::Shell::ShellExecuteW;
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -789,7 +856,7 @@ pub(super) fn open_browser(url: &str) {
         let url: Vec<u16> = url.encode_utf16().chain(Some(0)).collect();
         // SAFETY: the URL is NUL-terminated and lives through this call.
         // A null operation selects the URL handler's default (open) verb.
-        unsafe {
+        let failed = unsafe {
             ShellExecuteW(
                 std::ptr::null_mut(),
                 std::ptr::null(),
@@ -799,22 +866,23 @@ pub(super) fn open_browser(url: &str) {
                 SW_SHOWNORMAL,
             ) as isize
                 <= 32
+        };
+        let (sender, result) = std::sync::mpsc::channel();
+        if failed {
+            let _ = sender.send(());
         }
-    };
+        BrowserLaunch(result)
+    }
     #[cfg(not(windows))]
-    let failed = {
+    {
         let program = if cfg!(target_os = "macos") {
             "open"
         } else {
             "xdg-open"
         };
-        std::process::Command::new(program)
-            .arg(url)
-            .spawn()
-            .is_err()
-    };
-    if failed {
-        println!("Could not launch a browser; open the URL above manually.");
+        let mut command = Command::new(program);
+        command.arg(url);
+        launch_with(command)
     }
 }
 

@@ -3,14 +3,8 @@ use crossterm::event::{KeyCode, KeyEvent};
 use super::{App, Overlay};
 use crate::{providers::Agent, store::EditorField};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Files,
-}
-
 #[derive(Clone, Copy)]
 pub struct Menu {
-    pub kind: Kind,
     pub start: usize,
     pub selected: usize,
 }
@@ -225,25 +219,19 @@ impl App {
             .unwrap_or("")
     }
 
-    pub fn composer_match(&self, index: usize) -> bool {
-        let Some(menu) = self.composer_menu else {
-            return false;
-        };
-        let query = self.composer_query();
-        match menu.kind {
-            Kind::Files => self.sources.files.get(index).is_some_and(|source| {
-                source
-                    .path
-                    .to_str()
-                    .is_some_and(|path| file_query_matches(path, query))
-            }),
-        }
-    }
-
     pub fn composer_candidates(&self) -> impl Iterator<Item = usize> + '_ {
+        let query = self.composer_query();
         self.sources
             .ranked_files(self.form())
-            .filter(|index| self.composer_match(*index))
+            .filter(move |&index| {
+                self.composer_menu.is_some()
+                    && self
+                        .sources
+                        .files
+                        .get(index)
+                        .and_then(|source| source.path.to_str())
+                        .is_some_and(|path| file_query_matches(path, query))
+            })
     }
 
     pub fn composer_rank_reason(&self, index: usize) -> Option<super::sources::RankReason> {
@@ -324,6 +312,7 @@ impl App {
         if let Some(menu) = self.composer_menu {
             if self.cursor <= menu.start || self.input.get(menu.start + 1..self.cursor).is_none() {
                 self.composer_menu = None;
+                self.composer_catalogue = false;
                 return None;
             }
             match key.code {
@@ -342,19 +331,25 @@ impl App {
                     self.composer_menu.as_mut().expect("open menu").selected = selected;
                     return Some(true);
                 }
+                KeyCode::Enter
+                    if key
+                        .modifiers
+                        .contains(crossterm::event::KeyModifiers::SHIFT) =>
+                {
+                    return None;
+                }
                 KeyCode::Enter | KeyCode::Delete => {
-                    if self.width < 60 || self.height < 18 {
+                    if self.width < 60
+                        || self.height < 18
+                        || self.task_id <= 0
+                        || self.sources.busy()
+                        || self.composer_catalogue
+                        || !self.sources.error.is_empty()
+                    {
                         return Some(false);
                     }
                     let selected = self.composer_candidates().nth(menu.selected);
                     if let Some(index) = selected {
-                        if menu.kind == Kind::Files
-                            && (self.sources.busy()
-                                || self.composer_catalogue
-                                || !self.sources.error.is_empty())
-                        {
-                            return Some(false);
-                        }
                         if key.code == KeyCode::Delete
                             && self.sources.file_attachment(index).is_none()
                         {
@@ -372,40 +367,30 @@ impl App {
                     self.composer_menu = None;
                     self.composer_catalogue = false;
                 }
-                KeyCode::Char(_) | KeyCode::Backspace => {
+                KeyCode::Backspace => {
                     self.composer_menu.as_mut().expect("open menu").selected = 0;
                 }
                 _ => {}
             }
             return None;
         }
-        let kind = match key.code {
-            KeyCode::Char('@')
-                if self.cursor == 0 || self.input[..self.cursor].ends_with(char::is_whitespace) =>
-            {
-                Kind::Files
-            }
-            _ => return None,
-        };
-        Some(self.start_composer_menu(kind))
-    }
-
-    pub(super) fn start_composer_menu(&mut self, kind: Kind) -> bool {
-        let start = self.cursor;
-        if !self.insert_input("@") {
-            return false;
+        if key.code != KeyCode::Char('@')
+            || (self.cursor != 0 && !self.input[..self.cursor].ends_with(char::is_whitespace))
+        {
+            return None;
         }
-        self.composer_menu = Some(Menu {
-            kind,
-            start,
-            selected: 0,
-        });
-        self.composer_catalogue = kind == Kind::Files;
-        true
+        let start = self.cursor;
+        let changed = self.insert_input("@");
+        if self.cursor == start {
+            return Some(changed);
+        }
+        self.composer_menu = Some(Menu { start, selected: 0 });
+        self.composer_catalogue = true;
+        Some(true)
     }
 
     fn choose_composer_item(&mut self, index: usize, remove: bool) {
-        self.composer_menu.take().expect("open menu");
+        self.composer_menu = None;
         self.composer_catalogue = false;
         let field = self.editor_field;
         // Picking context must not rewrite the user's draft or move its caret.
@@ -566,9 +551,8 @@ mod tests {
             },
         ];
         app.composer_catalogue = false;
-        for ch in "README".chars() {
-            key(&mut app, KeyCode::Char(ch));
-        }
+        key(&mut app, KeyCode::Down);
+        app.update(Event::Paste("README".into()));
         assert_eq!(app.composer_candidates().collect::<Vec<_>>(), vec![1]);
         key(&mut app, KeyCode::Enter);
         assert_eq!(app.overlay, Some(Overlay::Sources));
@@ -618,6 +602,24 @@ mod tests {
     }
 
     #[test]
+    fn newline_leaves_attachment_search_without_opening_a_review() {
+        for (code, modifiers) in [
+            (KeyCode::Enter, KeyModifiers::SHIFT),
+            (KeyCode::Char('n'), KeyModifiers::CONTROL),
+        ] {
+            let mut app = App::new("/workspace".into(), 60, 18);
+            app.update(Event::Paste("요청 suffix".into()));
+            app.cursor = "요청 ".len();
+            key(&mut app, KeyCode::Char('@'));
+            app.update(Event::Key(KeyEvent::new(code, modifiers)));
+            assert_eq!(app.input, "요청 @\nsuffix");
+            assert_eq!(app.cursor, "요청 @\n".len());
+            assert!(app.composer_menu.is_none() && !app.composer_catalogue);
+            assert!(app.overlay.is_none() && app.pending_request.is_none());
+        }
+    }
+
+    #[test]
     fn acknowledged_attachment_returns_to_exact_draft_and_caret_without_sending() {
         let mut app = App::new("/workspace".into(), 120, 36);
         app.task_id = 7;
@@ -631,7 +633,6 @@ mod tests {
             sha256: [7; 32],
         });
         app.composer_menu = Some(Menu {
-            kind: Kind::Files,
             start: 8,
             selected: 0,
         });
@@ -769,7 +770,6 @@ mod tests {
             app.input = format!("@{query}");
             app.cursor = app.input.len();
             app.composer_menu = Some(Menu {
-                kind: Kind::Files,
                 start: 0,
                 selected: 0,
             });

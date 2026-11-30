@@ -190,9 +190,10 @@ When manual review is required, hidden or undersized reviews, skipped scope, typ
 
 | Want to… | Use |
 | --- | --- |
-| Find any action | `/` or **Ctrl+K** |
+| Find any action | `/` or **Ctrl+K**; **Esc** or Backspace on an empty search returns to your draft |
 | Connect / switch model / reasoning effort | `/connect` · `/model` · `/effort` |
-| Attach a file or line range as context | `@` → pick → **Enter** (**r** for a range) |
+| Attach a file or line range as context | `@` → type or paste part of the path → **Enter** to review (**r** for a range); **Esc** keeps the draft |
+| Preview a local web app or read documentation | `/browser` → paste an HTTP(S) address → **Enter**; **Esc** returns to the draft |
 | Choose Automatic / Ask and remember it | `/auto-approve` · `/auto-approve-off` |
 | Reopen a deferred review | **Alt+A** or `/approvals` |
 | Read earlier output | wheel or **PgUp/PgDn**; **Alt+End** follows live output |
@@ -215,9 +216,21 @@ ev --help
 
 `ev` preserves Korean, Chinese, Japanese and combining characters, but your terminal chooses the font. For clean CJK monospace text, select a face such as **D2Coding** or **Sarasa Mono K** in your terminal profile.
 
+### Browser preview
+
+Start your development server, then use `/browser http://localhost:3000` (or a documentation URL). The address is prefilled; nothing opens until you press **Enter** in the browser. Wide terminals show the workspace alongside the page. Narrow terminals give the page the full screen.
+
+Read the document with the arrow or Page keys. **Tab** selects a link and **Enter** follows it; **b** goes back without fetching again. **v** hides or shows the rendered preview, **Ctrl+L** edits the address, and **o** opens the loaded URL in the system browser. With `--images off`, use the document view.
+
+This is a snapshot of a real page: Chromium executes its JavaScript and makes network requests. Use trusted addresses. Text, links and a low-resolution screenshot stay local; they are not automatically attached or sent to a model. Each visit uses a fresh temporary profile, so cookies and site sessions do not follow you. Open the original in your system browser for interactive or signed-in work. Provider OAuth uses the system browser directly, not the preview.
+
+The optional preview uses installed Node.js 18+ and Chrome or Chromium over a private debugging pipe. Eevee does not install a browser, start a debugging server or require an npm package. If Chrome is not found, set `EEVEE_CHROME` to its absolute executable path outside the workspace. Neither runtime is required for ordinary Eevee work.
+
 ## Meet the party
 
 In automatic form selection (`[Auto]`), Send selects the adopted plan's focus role. The running request can adapt its form once, then stays visually stable until the next Send; changing todo roles still updates progress without repeatedly evolving. The selected behavior profile is frozen for that request, not stacked or replaced on each appearance change. Pin a form with `/forms`; `/evolution-preview` shows the next Send's choice. Forms are reversible and never grant permissions.
+
+In `/forms`, **Home** previews the return to Eevee; **Enter** applies the highlighted choice. Press **a** to keep the current appearance, resume automatic selection for future requests, and return to your draft. A running pinned request keeps its form.
 
 An evolution notice clears three seconds after it first appears, without requiring typing or hiding the final response indefinitely. This also applies with reduced motion. Form selection is separate from the saved Automatic/Ask execution policy.
 

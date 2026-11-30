@@ -3718,6 +3718,13 @@ fn return_picker_entry_preserves_form_preview_and_nested_focus() {
     key(&mut app, KeyCode::Esc);
     assert_eq!(app.overlay, Some(Overlay::Forms));
     assert!(app.form_return_selected);
+    app.command("preview");
+    assert_eq!(
+        app.preview_form(),
+        0,
+        "details must preview the focused intake action"
+    );
+    key(&mut app, KeyCode::Esc);
     key(&mut app, KeyCode::Down);
     assert!(!app.form_return_selected);
     key(&mut app, KeyCode::Up);
@@ -3758,7 +3765,7 @@ fn return_to_eevee_waits_for_explicit_provider_cancellation_and_known_outcome() 
         app.open_editor(store::EditorField::Request);
         type_text(&mut app, "Keep this unsent follow-up 漢字");
         let draft = (app.input.clone(), app.cursor);
-        app.command("eevee");
+        app.picker_select_form(0);
         assert!(app.confirmation.is_some());
         key(&mut app, KeyCode::Enter);
         assert_eq!(app.form(), 4);
@@ -4449,6 +4456,10 @@ fn forms_a_restores_auto_without_changing_form_or_draft() {
     assert!(app.notice.contains("Pinned"), "{}", app.notice);
     app.command("forms");
     assert_eq!(app.overlay, Some(Overlay::Forms));
+    app.pending_request = Some((app.revision, false));
+    key(&mut app, KeyCode::Char('a'));
+    assert!(!app.lead.auto_form && app.overlay == Some(Overlay::Forms));
+    app.pending_request = None;
     key(&mut app, KeyCode::Char('a'));
     assert!(
         app.lead.auto_form,
@@ -4456,8 +4467,8 @@ fn forms_a_restores_auto_without_changing_form_or_draft() {
         app.overlay, app.input, app.notice
     );
     assert_eq!(app.form(), 3, "Auto keeps the current appearance");
-    key(&mut app, KeyCode::Esc);
-    assert_eq!(app.input, draft.0, "the draft returns intact");
+    assert!(app.overlay.is_none() && app.editing);
+    assert_eq!((app.input.clone(), app.cursor), draft);
     assert!(app.pending_request.is_none() && app.planning.pending.is_none());
 }
 

@@ -234,7 +234,6 @@ fn choices_are_centered_without_covering_header_or_footer() {
         let area = Rect::new(0, 0, width, height);
         let layout = shell(area, false, Pane::Workspace);
         app.composer_menu = Some(crate::app::composer::Menu {
-            kind: crate::app::composer::Kind::Files,
             start: 0,
             selected: 0,
         });
@@ -468,7 +467,6 @@ fn attachment_picker_exposes_saved_state_and_direct_removal_without_mutating_dra
             available: true,
         });
         app.composer_menu = Some(crate::app::composer::Menu {
-            kind: crate::app::composer::Kind::Files,
             start: 0,
             selected: 22,
         });
@@ -1681,10 +1679,15 @@ fn picker_marks_suggestion_textually_without_changing_selection_or_geometry() {
             assert_eq!(app.form(), 0);
             let mut targets_after = Vec::new();
             portrait_targets(&app, area, &mut targets_after);
-            assert_eq!(
-                targets_before, targets_after,
-                "native portraits retain their rectangles"
+            assert!(
+                targets_before
+                    .iter()
+                    .map(|(_, area)| area)
+                    .eq(targets_after.iter().map(|(_, area)| area))
             );
+            if !picker(area, &app).1 {
+                assert_eq!(targets_after[0].0, 0, "intake previews Eevee");
+            }
             terminal
                 .draw(|frame| render(frame, &mut app, &config, &mut artwork, "off"))
                 .unwrap();

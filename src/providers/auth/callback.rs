@@ -24,23 +24,23 @@ impl State {
             Self::Received => Page {
                 status: "200 OK",
                 eyebrow: "RESPONSE RECEIVED",
-                title: "Back to your workbench.",
-                detail: "Your browser has handed the authorization response to Eevee. This is not a connection confirmation: the terminal still needs to validate the response and finish the credential exchange.",
-                guidance: "Switch to the Eevee terminal and wait for its connection result before continuing. You can close this browser tab; keep the terminal open.",
+                title: "Close this tab and return to Eevee.",
+                detail: "Your browser delivered the sign-in response. You do not need to paste a URL, press Enter, or keep this tab open.",
+                guidance: "Switch to the terminal where you started sign-in and keep it open. Only Eevee can confirm whether the credential exchange and your chosen storage succeeded. If sign-in fails, start a fresh attempt there; do not reload or reuse this URL.",
             },
             Self::Denied => Page {
                 status: "200 OK",
                 eyebrow: "AUTHORIZATION NOT GRANTED",
                 title: "No connection was made.",
                 detail: "The provider returned a refusal or authorization error. Eevee has not established a connection from this response.",
-                guidance: "Return to the Eevee terminal to review the result. If you want to try again, start a new sign-in there. You can close this tab.",
+                guidance: "Close this tab and switch back to the Eevee terminal. To try again, start a new sign-in there; reloading this page will not retry it.",
             },
             Self::Invalid => Page {
                 status: "400 Bad Request",
                 eyebrow: "RESPONSE NOT ACCEPTED",
                 title: "This response does not match.",
                 detail: "Eevee could not accept this callback. Your current sign-in attempt is still open in the terminal; this page has not completed or cancelled it.",
-                guidance: "Return to the Eevee terminal and follow the current sign-in instructions. Use only the browser flow you opened for that attempt; do not share or reuse callback URLs.",
+                guidance: "Switch back to the Eevee terminal and follow the current instructions, or press Esc there to cancel. Closing this tab alone does not cancel the attempt. Do not share or reuse this URL.",
             },
             Self::NotFound => Page {
                 status: "404 Not Found",
@@ -98,9 +98,9 @@ const AFTER_DETAIL: &str = r##"</p><a class="action" href="#terminal">Show termi
 <path d="M39 132h16m-8-8v16m160-36h12m-6-6v12" stroke="#839267" stroke-width="3" stroke-linecap="square"/>
 <path d="M43 213h14m-7-7v14" stroke="#a5916c" stroke-width="3"/>
 </svg><span>A quiet place to land</span></div></article>
-<section id="terminal" class="guidance" tabindex="-1" aria-labelledby="terminal-title"><h2 id="terminal-title">The next step is in Eevee.</h2><p>"##;
+<section id="terminal" class="guidance" tabindex="-1" aria-labelledby="terminal-title"><h2 id="terminal-title">Switch back to your terminal</h2><p>"##;
 const END: &str = r##"</p></section>
-<footer><span>Local browser handoff · No account details shown</span><span>eevee / workbench</span></footer>
+<footer><span>Local browser handoff · No account details shown</span><span>Switch apps: ⌘ Tab on macOS · Alt+Tab on most other desktops</span></footer>
 </main></body></html>
 "##;
 

@@ -477,6 +477,8 @@ fn native_callback_http_keeps_invalid_attempt_open_and_never_reflects_private_in
     assert_eq!(result, Ok(Some("private-code".into())));
     assert!(grant.consumed);
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(response.contains("Close this tab and return to Eevee."));
+    assert!(response.contains("Only Eevee can confirm"));
     assert!(!response.contains("private-code"));
     assert!(!response.contains(&grant.state));
     let (result, response) = callback_http(&mut grant, target, false);
@@ -495,6 +497,8 @@ fn native_callback_http_denial_has_a_distinct_page_and_consumes_only_matching_st
     assert_eq!(result, Err(Outcome::NotAuthenticated));
     assert!(grant.consumed);
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(response.contains("No connection was made."));
+    assert!(response.contains("start a new sign-in"));
     assert!(!response.contains("private-"));
     assert!(!response.contains(&grant.state));
 }

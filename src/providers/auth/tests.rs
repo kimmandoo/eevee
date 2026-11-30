@@ -1,4 +1,44 @@
 use super::*;
+
+#[cfg(unix)]
+#[test]
+fn browser_launcher_reports_spawn_and_exit_failures_but_not_success() {
+    use std::sync::mpsc::RecvTimeoutError;
+    let shell = |script| {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script]);
+        command
+    };
+    for command in [
+        shell("exit 7"),
+        Command::new("/nonexistent/eevee-browser-opener"),
+    ] {
+        let launcher = launch_with(command);
+        assert_eq!(launcher.0.recv_timeout(Duration::from_secs(2)), Ok(()));
+        assert!(launcher.0.try_recv().is_err());
+    }
+    let launcher = launch_with(shell("exit 0"));
+    assert_eq!(
+        launcher.0.recv_timeout(Duration::from_secs(2)),
+        Err(RecvTimeoutError::Disconnected)
+    );
+}
+
+#[test]
+fn native_return_discards_queued_text_and_honors_cancel_before_storage() {
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    let mut events = [
+        Event::Paste("private-redirect".into()),
+        Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+    ]
+    .into_iter();
+    assert_eq!(
+        check_return_input(|_| Ok(events.next()), Instant::now(), LOGIN_TIMEOUT),
+        Err(Outcome::Cancelled)
+    );
+}
+
 #[test]
 fn callback_free_default_covers_wsl_and_remote_without_changing_provider_contracts() {
     for key in [

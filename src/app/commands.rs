@@ -1,4 +1,5 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::{App, Overlay, StorageState};
 
@@ -75,6 +76,7 @@ impl Popup {
         (matches!(
             name,
             "lead"
+                | "browser"
                 | "model"
                 | "effort"
                 | "connect"
@@ -160,6 +162,18 @@ const FORM_COMMANDS: [(&str, &str); 9] = [
     ("leafeon", "grass"),
     ("glaceon", "ice"),
     ("sylveon", "fairy"),
+];
+
+const ROLE_FORM_COMMANDS: [&str; 9] = [
+    "role-eevee",
+    "role-vaporeon",
+    "role-jolteon",
+    "role-flareon",
+    "role-espeon",
+    "role-umbreon",
+    "role-leafeon",
+    "role-glaceon",
+    "role-sylveon",
 ];
 
 fn form_command_index(name: &str) -> Option<usize> {
@@ -657,6 +671,10 @@ impl App {
                 "Explain next evolution and operation; nothing sent",
             ),
             ("forms", "Choose evolution (specialist form)"),
+            (
+                "browser",
+                "Preview a local web app or read web documentation in Chromium",
+            ),
             ("help", "Keys and how to use Eevee"),
             (
                 "response",
@@ -956,20 +974,7 @@ impl App {
             }
         }
         if self.overlay == Some(Overlay::Forms) {
-            for (index, name) in [
-                "role-eevee",
-                "role-vaporeon",
-                "role-jolteon",
-                "role-flareon",
-                "role-espeon",
-                "role-umbreon",
-                "role-leafeon",
-                "role-glaceon",
-                "role-sylveon",
-            ]
-            .iter()
-            .enumerate()
-            {
+            for (index, name) in ROLE_FORM_COMMANDS.iter().enumerate() {
                 choices.push(Choice::new(
                     name,
                     format!("Choose {}", crate::domain::FORMS[index].name),
@@ -1061,6 +1066,11 @@ impl App {
             )
         {
             return Some("Enlarge the terminal to review this action.".into());
+        }
+        if name == "browser" && (self.overlay.is_some() || self.approval_count() > 0) {
+            return Some(
+                "Return to the workspace and resolve pending reviews before browsing.".into(),
+            );
         }
         if name == "suggestion-dismiss" && self.visible_suggestion().is_none() {
             return Some("No visible suggestion to dismiss.".into());
@@ -1409,24 +1419,28 @@ impl App {
             }
             return true;
         }
-        if key
-            .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        let backspace = key.code == KeyCode::Char('h') && key.modifiers == KeyModifiers::CONTROL;
+        if !backspace
+            && key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
         {
             return false;
         }
         let popup = self.command_popup.as_mut().expect("open command popup");
-        match key.code {
+        match if backspace {
+            KeyCode::Backspace
+        } else {
+            key.code
+        } {
             KeyCode::Esc => {
                 self.command_popup = None;
             }
             KeyCode::Up | KeyCode::BackTab => {
-                popup.selected = Some(
-                    popup
-                        .selected
-                        .unwrap_or(popup.candidates().count())
-                        .saturating_sub(1),
-                );
+                popup.selected = match popup.selected {
+                    Some(index) => Some(index.saturating_sub(1)),
+                    None => popup.candidates().count().checked_sub(1),
+                };
             }
             KeyCode::Down | KeyCode::Tab => {
                 let count = popup.candidates().count();
@@ -1436,13 +1450,18 @@ impl App {
             KeyCode::Home => popup.selected = (popup.candidates().count() > 0).then_some(0),
             KeyCode::End => popup.selected = popup.candidates().count().checked_sub(1),
             KeyCode::Backspace => {
-                popup.query.pop();
+                let Some((start, _)) = popup.query.grapheme_indices(true).next_back() else {
+                    self.command_popup = None;
+                    return true;
+                };
+                popup.query.truncate(start);
                 popup.selected =
-                    (!popup.query.is_empty() && popup.candidates().count() > 0).then_some(0);
+                    (!popup.query.is_empty() && popup.candidates().next().is_some()).then_some(0);
             }
             KeyCode::Char(character) if super::safe_character(character) => {
                 popup.query.push(character);
-                popup.selected = (popup.candidates().count() > 0).then_some(0);
+                let matched = popup.candidates().next().is_some();
+                popup.selected = matched.then_some(0);
             }
             KeyCode::Enter => {
                 if popup.scope != self.overlay {
@@ -1501,6 +1520,15 @@ impl App {
             Some((name, argument)) => (name, argument.trim()),
             None => (query, ""),
         };
+        if name == "browser" {
+            if let Some(reason) = self.command_disabled_reason(name) {
+                self.notice = reason;
+            } else {
+                self.browser = Some(super::browser::Panel::new(argument));
+            }
+            self.command_popup = None;
+            return true;
+        }
         if name == "mcp" {
             return self.mcp_command(argument);
         }
@@ -1624,6 +1652,10 @@ impl App {
             return true;
         }
         self.command_popup = None;
+        if name == "browser" {
+            self.browser = Some(super::browser::Panel::new(""));
+            return true;
+        }
         if name == "mcp" {
             return self.mcp_command("");
         }
@@ -1827,7 +1859,7 @@ impl App {
             self.prepare_init();
             return true;
         }
-        if matches!(name, "eevee" | "normal") && self.planning.busy() {
+        if matches!(name, "eevee" | "normal" | "role-eevee") && self.planning.busy() {
             self.request_return_to_eevee();
             return true;
         }
@@ -2050,29 +2082,16 @@ impl App {
                 _ => false,
             };
         }
-        if let Some(index) = form_command_index(name) {
+        if let Some(index) = form_command_index(name).or_else(|| {
+            ROLE_FORM_COMMANDS
+                .iter()
+                .position(|command| *command == name)
+        }) {
             if index == 0 {
                 self.request_return_to_eevee();
             } else {
                 self.request_navigation(super::execution::Action::SelectForm(index));
             }
-            return true;
-        }
-        if let Some(index) = [
-            "role-eevee",
-            "role-vaporeon",
-            "role-jolteon",
-            "role-flareon",
-            "role-espeon",
-            "role-umbreon",
-            "role-leafeon",
-            "role-glaceon",
-            "role-sylveon",
-        ]
-        .iter()
-        .position(|command| *command == name)
-        {
-            self.request_navigation(super::execution::Action::SelectForm(index));
             return true;
         }
         if matches!(name, "role-plan" | "role-implement" | "role-review") {
@@ -2223,6 +2242,26 @@ mod tests {
     }
 
     #[test]
+    fn browsing_does_not_send_or_edit_the_invoking_request() {
+        let mut app = App::new("/workspace".into(), 60, 18);
+        app.update(Event::Paste("검토 suffix".into()));
+        app.cursor = "검토 ".len();
+        app.open_commands();
+        query(&mut app, "browser https://example.org");
+        key(&mut app, KeyCode::Enter);
+        assert!(app.browser.as_ref().is_some_and(|panel| !panel.loading()));
+        assert!(!app.approval_shortcut_available());
+        app.update(Event::Paste("/quit".into()));
+        key(&mut app, KeyCode::Esc);
+        assert!(app.browser.is_none() && !app.quit);
+        assert_eq!(
+            (app.input.as_str(), app.cursor),
+            ("검토 suffix", "검토 ".len())
+        );
+        assert!(app.pending_request.is_none() && app.planning.pending.is_none());
+    }
+
+    #[test]
     fn direct_model_and_effort_arguments_preserve_drafts_and_do_not_send() {
         for (width, height) in [(120, 36), (60, 18)] {
             let mut app = App::new("/workspace".into(), width, height);
@@ -2304,6 +2343,29 @@ mod tests {
         assert_eq!(app.cursor, 6);
         assert!(app.editing);
         assert!(app.planning.pending.is_none());
+    }
+
+    #[test]
+    fn palette_backspace_erases_one_grapheme_then_returns_to_the_draft() {
+        let mut app = App::new("/workspace".into(), 60, 18);
+        app.update(Event::Paste("요청 suffix".into()));
+        app.cursor = "요청 ".len();
+        key(&mut app, KeyCode::Char('/'));
+        query(&mut app, "한e\u{301}");
+        key(&mut app, KeyCode::Backspace);
+        assert_eq!(app.command_popup.as_ref().unwrap().query, "한");
+        app.update(Event::Key(KeyEvent::new(
+            KeyCode::Char('h'),
+            KeyModifiers::CONTROL,
+        )));
+        assert_eq!(app.command_popup.as_ref().unwrap().query, "");
+        key(&mut app, KeyCode::Backspace);
+        assert!(app.command_popup.is_none() && app.editing);
+        assert_eq!(
+            (app.input.as_str(), app.cursor),
+            ("요청 suffix", "요청 ".len())
+        );
+        assert!(app.pending_request.is_none());
     }
 
     #[test]
