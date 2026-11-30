@@ -1,5 +1,11 @@
 # Troubleshooting
 
+### [2026-11-30] Wide evolution backtest looked for a compact-only header
+
+- **Context / Symptom:** The integrated 120×36 backtest reported `file activity did not evolve the live request appearance`. The captured terminal already showed `Evolution: Auto` and `Flareon · Fire`; the 60×18 journey passed.
+- **Root Cause:** 0.1.52 removed the duplicate species from the wide header. The observer still required `(Flareon) [Auto]` on the first row at both sizes.
+- **Solution:** Read the live partner card's species row together with the wide header's actual mode; keep the compact header check and the assertions on busy ownership, provider calls, file bytes and approval unchanged. Do not match the old species in a historical transcript.
+
 ### [2026-11-30] Upgrading from before browser setup can leave the preview unavailable
 
 - **Context / Symptom:** An in-place update can install a version with `/browser` on a machine without a compatible Node/Chromium pair.

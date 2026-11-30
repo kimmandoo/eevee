@@ -37,7 +37,7 @@ def run(binary, output):
                 assert result.returncode == 0 and 'verified rendering' in result.stdout, 'browser setup failed'
                 paths = [Path(line.split(': ', 1)[1]).resolve() for line in result.stdout.splitlines()
                          if line.startswith(('Node: ', 'Chromium: '))]
-                assert len(paths) == 2 and all(p.is_file() and f.home.resolve() in p.parents for p in paths), paths
+                assert len(paths) == 2 and all(p.is_file() and any(parent.samefile(f.home) for parent in p.parents) for p in paths), paths
                 if options:
                     first = [(p, p.stat().st_mtime_ns) for p in paths]
                 else:

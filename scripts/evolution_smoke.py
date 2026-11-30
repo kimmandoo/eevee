@@ -368,7 +368,19 @@ def run(binary, output, root, size, ascii_mode, ):
             files.until(journey.session, gate.ready.is_set, 'file activity did not reach the terminal gate')
             # File previews change live appearance before their terminal frame;
             # that held frame has not yet committed the partner snapshot.
-            files.until(journey.session, lambda: '(Flareon) [Auto]' in journey.session.display().splitlines()[0],
+            def live_auto_flareon():
+                rows = journey.session.display().splitlines()
+                if size[0] == 60:
+                    return '(Flareon) [Auto]' in rows[0]
+                # The wide view puts the live species in the partner card, not the
+                # header. A name in old transcript output is not current appearance.
+                for index, row in enumerate(rows[:6]):
+                    if row.rstrip().endswith('PARTNER'):
+                        return ('Evolution: Auto' in rows[0]
+                                and rows[index + 2][row.rindex('PARTNER'):].strip() == 'Flareon · Fire')
+                return False
+
+            files.until(journey.session, live_auto_flareon,
                         'file activity did not evolve the live request appearance')
             busy_claims = journey.snapshot()['claims']
             assert busy_claims[0]['partner'] == journey.partner()['id']
@@ -376,7 +388,7 @@ def run(binary, output, root, size, ascii_mode, ):
             future = 'Perform an independent review of the code. 초안界e\u0301!'
             journey.write_request(future)
             journey.session.send('\r')
-            assert '(Flareon) [Auto]' in journey.session.display().splitlines()[0]
+            assert live_auto_flareon()
             assert journey.snapshot()['claims'] == busy_claims, 'busy draft changed request ownership'
             assert len(peer.snapshot('POST')) == before + 1, 'busy Enter dispatched another request'
             journey.capture('busy-future-review-keeps-owner-and-form')
