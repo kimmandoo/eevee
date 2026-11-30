@@ -62,6 +62,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 Installers verify SHA-256 checksums and never edit shell profiles or execution policy. The Windows installer registers its installation directory in your **user PATH** once and updates the calling ScriptBlock session; machine PATH is untouched. A `-File` child process cannot update its parent shell: open a new terminal afterward, or use the session command below. POSIX PATH setup remains explicit.
 
+The online installer also prepares the Chromium preview before replacing `ev`. It checks the available runtimes and downloads pinned user-local components if required. No administrator access, npm install or change to your default browser is required. For a core-only install use `--without-browser` (PowerShell: `-WithoutBrowser`). Offline installation never fetches runtimes.
+
 ```sh
 ev update --check   # is there a newer release?
 ev update           # upgrade in place
@@ -220,11 +222,13 @@ ev --help
 
 Start your development server, then use `/browser http://localhost:3000` (or a documentation URL). The address is prefilled; nothing opens until you press **Enter** in the browser. Wide terminals show the workspace alongside the page. Narrow terminals give the page the full screen.
 
-Read the document with the arrow or Page keys. **Tab** selects a link and **Enter** follows it; **b** goes back without fetching again. **v** hides or shows the rendered preview, **Ctrl+L** edits the address, and **o** opens the loaded URL in the system browser. With `--images off`, use the document view.
+Read the document with the mouse wheel, arrow or Page keys. **Tab** selects a link and **Enter** follows it; **b** goes back without fetching again. **v** hides or shows the rendered preview, **Ctrl+L** edits the address, and **o** opens the loaded URL in the system browser. With `--images off`, use the document view.
 
 This is a snapshot of a real page: Chromium executes its JavaScript and makes network requests. Use trusted addresses. Text, links and a low-resolution screenshot stay local; they are not automatically attached or sent to a model. Each visit uses a fresh temporary profile, so cookies and site sessions do not follow you. Open the original in your system browser for interactive or signed-in work. Provider OAuth uses the system browser directly, not the preview.
 
-The optional preview uses installed Node.js 18+ and Chrome or Chromium over a private debugging pipe. Eevee does not install a browser, start a debugging server or require an npm package. If Chrome is not found, set `EEVEE_CHROME` to its absolute executable path outside the workspace. Neither runtime is required for ordinary Eevee work.
+The preview uses Node.js and Chrome/Chromium over a private debugging pipe; it does not start a debugging server or share a signed-in profile. After an offline install, a core-only install, or `ev update` from 0.1.52 or earlier (whose embedded installer predates browser setup), run **`ev --setup-browser`**. This also checks and repairs the browser setup without touching tasks or provider credentials. To use your own Chrome, set `EEVEE_CHROME` to an absolute executable outside the workspace. Ordinary Eevee work does not require these runtimes.
+
+For reproducible previews, `ev --setup-browser --managed` installs the pinned Node and Chrome Headless Shell even if you already have system versions. Both are kept in your per-user Eevee cache; no npm or Playwright package is installed. Minimal Linux systems still need Chromium's OS libraries and support for its sandbox. Eevee does not elevate privileges or disable the sandbox.
 
 ## Meet the party
 

@@ -249,7 +249,7 @@ fn identity(file: &File, private: bool) -> Result<String, String> {
     }
 }
 
-fn private_directory(path: &Path) -> Result<(), String> {
+pub(super) fn private_directory(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;

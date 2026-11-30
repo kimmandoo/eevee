@@ -339,6 +339,22 @@ impl Panel {
         self.status.clear();
     }
 
+    pub(super) fn scroll_lines(&self, lines: i32) -> bool {
+        let Some(doc) = &self.document else {
+            return false;
+        };
+        let old = doc.scroll.get();
+        let max = doc
+            .rows
+            .borrow()
+            .ranges
+            .len()
+            .saturating_sub(doc.height.get());
+        let next = old.saturating_add_signed(lines as isize).min(max);
+        doc.scroll.set(next);
+        old != next
+    }
+
     pub fn key(&mut self, key: KeyEvent) -> bool {
         if key.kind == KeyEventKind::Release {
             return false;
@@ -512,6 +528,22 @@ mod tests {
         assert!(panel.history.is_empty() && !panel.loading());
         press(&mut panel, KeyCode::BackTab);
         assert_eq!(panel.document.as_ref().unwrap().selected, 0);
+    }
+    #[test]
+    fn wheel_scrolls_only_the_loaded_document_and_clamps_at_both_ends() {
+        let mut panel = Panel::new("");
+        assert!(!panel.scroll_lines(3));
+        panel.loaded(page(0), false);
+        let doc = panel.document.as_ref().unwrap();
+        doc.visible_rows(20, 1, |_, _| {});
+        assert!(panel.scroll_lines(3));
+        let mut visible = String::new();
+        doc.visible_rows(20, 1, |_, row| visible.push_str(row));
+        assert_eq!(visible, "Fourth");
+        assert!(!panel.scroll_lines(3));
+        assert!(panel.scroll_lines(-3));
+        assert_eq!(doc.selected, 0);
+        assert!(!panel.loading());
     }
 
     #[test]

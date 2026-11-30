@@ -12,6 +12,10 @@ use image::{ImageDecoder, RgbImage};
 use reqwest::Url;
 use serde::Deserialize;
 
+mod pins;
+mod setup;
+pub use setup::setup;
+
 const TRANSPORT: &str = include_str!("browser/capture.cjs");
 const TIMEOUT: Duration = Duration::from_secs(20);
 pub(crate) const MAX_URL: usize = 4096;
@@ -219,6 +223,8 @@ fn launch(node: &Path, chrome: &Path, profile: &Profile, reply: File) -> Result<
     let mut cmd = Command::new(node);
     cmd.current_dir(&profile.0)
         .env_clear() // No loader hooks, NODE_OPTIONS/PATH, proxy credentials or provider environment.
+        .env("APPDATA", &profile.0)
+        .env("LOCALAPPDATA", &profile.0)
         .env("HOME", &profile.0)
         .env("USERPROFILE", &profile.0)
         .env("TMPDIR", &profile.0)
@@ -328,6 +334,22 @@ fn parse_reply(bytes: &[u8]) -> Result<Page, String> {
 
 pub fn capture(url: &str, cancel: &AtomicBool) -> Result<Page, String> {
     let url = validate_url(url)?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("Browser navigation cancelled.".into());
+    }
+    let cwd = std::env::current_dir()
+        .and_then(fs::canonicalize)
+        .map_err(|_| "Workspace directory unavailable.")?;
+    let (node, chrome) = setup::resolve(&cwd)?;
+    parse_reply(&transport(&url, &node, &chrome, cancel)?)
+}
+
+fn transport(
+    request: &str,
+    node: &Path,
+    chrome: &Path,
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>, String> {
     let deadline = Instant::now() + TIMEOUT;
     let check = || {
         if cancel.load(Ordering::Acquire) {
@@ -339,20 +361,14 @@ pub fn capture(url: &str, cancel: &AtomicBool) -> Result<Page, String> {
         }
     };
     check()?;
-    let cwd = std::env::current_dir()
-        .and_then(fs::canonicalize)
-        .map_err(|_| "Workspace directory unavailable.")?;
-    let chrome = browser_exe(&cwd)?;
-    let node = on_path(if cfg!(windows) { &["node.exe"] } else { &["node"] }, &cwd)
-        .ok_or_else(|| "No installed Node.js runtime on PATH outside the workspace. Chromium capture needs Node.js 18 or newer (no npm packages).".to_owned())?;
     let profile = Profile::create()?;
     let reply_path = profile.0.join("reply");
     // Keep the requested URL out of the process command line.
-    fs::write(profile.0.join("request"), url)
+    fs::write(profile.0.join("request"), request)
         .map_err(|_| "Could not prepare browser navigation.")?;
     let reply = File::create_new(&reply_path).map_err(|_| "Could not prepare browser capture.")?;
     check()?;
-    let mut child = launch(&node, &chrome, &profile, reply)?;
+    let mut child = launch(node, chrome, &profile, reply)?;
     let status = loop {
         check()?;
         if let Some(status) = child
@@ -371,7 +387,7 @@ pub fn capture(url: &str, cancel: &AtomicBool) -> Result<Page, String> {
     File::open(reply_path)
         .and_then(|f| f.take(MAX_REPLY + 1).read_to_end(&mut bytes))
         .map_err(|_| "Could not read Chromium capture.")?;
-    parse_reply(&bytes)
+    Ok(bytes)
 }
 
 /// The only action that leaves the isolated browser. Never interpolate a URL into a shell command.

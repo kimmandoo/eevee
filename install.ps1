@@ -14,6 +14,7 @@ param(
     [string]$Version,
     [switch]$Uninstall,
     [switch]$NoAnimation,
+    [switch]$WithoutBrowser,
     [int]$OwnerProcessId = 0,
     [switch]$ResolveRelease,
     [string]$ResolveOutput,
@@ -614,6 +615,7 @@ function Invoke-StagedCommand([string]$Binary, [string]$Argument, [int]$TimeoutM
     $info.FileName = $Binary
     $info.Arguments = $Argument
     $info.WorkingDirectory = [IO.Path]::GetDirectoryName($Binary)
+    if ($Argument -eq '--setup-browser') { $info.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath }
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.RedirectStandardOutput = $true
@@ -880,6 +882,7 @@ try {
     if ($offline) {
         Stop-InstallAnimation
         Write-Output 'Offline install: sprite cache unchanged. Missing images? Run ev --download-artwork when online, or provide --assets-dir.'
+        Write-Output 'Offline install: browser setup skipped. Run ev --setup-browser later if your release supports the preview.'
     } else {
         Start-InstallAnimation 'Downloading and verifying all nine original sprites'
         try {
@@ -891,6 +894,17 @@ try {
             throw "Sprite setup failed; prior installation is unchanged. Completed sprites remain cached; rerun to resume, or use -Archive and -Checksums for an explicit offline installation. $($_.Exception.Message)"
         }
         if ((Get-BinarySha256 $stageBinary) -cne $binaryHash) { throw 'Staged executable changed during sprite setup.' }
+        if (-not $WithoutBrowser -and ([version]$version.Substring(3) -ge [version]'0.1.53')) {
+            Start-InstallAnimation 'Preparing and checking Chromium preview'
+            try {
+                $browserOutput = Invoke-StagedCommand $stageBinary '--setup-browser' 600000
+                Stop-InstallAnimation
+                Write-Output $browserOutput
+            } catch {
+                throw "Browser setup failed; prior installation is unchanged. Rerun to retry, or use -WithoutBrowser to install just the workbench. $($_.Exception.Message)"
+            }
+            if ((Get-BinarySha256 $stageBinary) -cne $binaryHash) { throw 'Staged executable changed during browser setup.' }
+        }
     }
     Start-InstallAnimation 'Publishing verified Eevee installation'
     $licenseHash = Get-BinarySha256 ([IO.Path]::Combine($stageMetadata, 'LICENSE'))

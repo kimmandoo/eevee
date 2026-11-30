@@ -34,7 +34,8 @@ function readDocument() {
 async function capture() {
   if (Number(process.versions.node.split('.')[0]) < 18) throw Error('Chromium capture requires Node.js 18 or newer.');
   const url = fs.readFileSync('request', 'utf8');
-  if (!usable(url)) throw Error('Chromium capture accepts only HTTP(S) navigation without URL credentials.');
+  const probe = url === 'setup-probe';
+  if (!probe && !usable(url)) throw Error('Chromium capture accepts only HTTP(S) navigation without URL credentials.');
   const chrome = spawn(process.argv[1], [
     '--headless=new', '--remote-debugging-pipe', '--user-data-dir=' + path.join(process.cwd(), 'profile'),
     '--disable-extensions', '--disable-component-extensions-with-background-pages', '--disable-sync',
@@ -126,6 +127,11 @@ async function capture() {
     await page('Page.setInterceptFileChooserDialog', { enabled: true });
     await page('Fetch.enable', { patterns: [{ resourceType: 'Document', requestStage: 'Request' }], handleAuthRequests: true });
     await page('Emulation.setDeviceMetricsOverride', { width: 960, height: 720, deviceScaleFactor: 1, mobile: false });
+    if (probe) {
+      const shot = await page('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 8, height: 8, scale: 1 } });
+      if (!shot.data) throw Error('Chromium could not render its setup page.');
+      return true;
+    }
     const nav = await page('Page.navigate', { url });
     if (nav.errorText || nav.isDownload) throw Error('Chromium could not load the requested page' +
       (/^net::ERR_[A-Z0-9_]+$/.test(nav.errorText) ? ': ' + nav.errorText : '.'));
@@ -156,7 +162,7 @@ async function capture() {
   }
 }
 capture().then(result => {
-  const reply = JSON.stringify({ page: result });
+  const reply = JSON.stringify(result === true ? { ready: true } : { page: result });
   if (Buffer.byteLength(reply) > 768 * 1024) throw Error('Chromium response exceeded the capture limit.');
   process.stdout.write(reply);
 }).catch(error => process.stdout.write(JSON.stringify({ error: String(error.message).slice(0, 512) })));

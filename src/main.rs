@@ -123,6 +123,16 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Ok(Command::SetupBrowser { managed }) => match platform::browser::setup(managed) {
+            Ok(message) => {
+                println!("{message}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("ev: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Ok(Command::Download(config)) => match artwork::download(&config) {
             Ok(message) => {
                 println!("{message}");

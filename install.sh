@@ -26,6 +26,8 @@ Download the latest release for this Mac or Linux machine, or select an exact
 release with --version / EV_VERSION. HTTPS downloads require curl.
 Online installation also downloads nine hash-pinned original sprites to the user
 cache. A failed sprite download stops publication; rerun resumes completed files.
+Online install also prepares the Chromium preview on supported releases.
+Use --without-browser for a core-only install; run ev --setup-browser later.
 Offline installation requires both --archive and --checksums (SHA256SUMS);
 it makes no network requests and does not populate a missing sprite cache.
 --install-dir must be absolute; it defaults to EV_INSTALL_DIR or $HOME/.local/bin.
@@ -47,6 +49,7 @@ version_set=0
 uninstall=0
 resolve_release=0
 no_animation=0
+without_browser=0
 expected_owner=
 expected_archive=
 while [ "$#" -gt 0 ]; do
@@ -59,6 +62,8 @@ while [ "$#" -gt 0 ]; do
             [ "$#" -ge 2 ] && [ -n "$2" ] || fail '--expected-owner requires a SHA-256'
             [ -z "$expected_owner" ] || fail 'provide --expected-owner only once'
             expected_owner=$2; shift 2 ;;
+        --without-browser)
+            without_browser=1; shift ;;
         --no-animation)
             no_animation=1; shift ;;
         --archive)
@@ -578,9 +583,27 @@ if [ "$archive_set" -eq 0 ]; then
     fi
     after_sprite_hash=$(hash_file "$stage/ev") || fail 'cannot verify staged executable after sprite setup'
     [ "$after_sprite_hash" = "$new_hash" ] || fail 'staged executable changed during sprite setup; prior installation is unchanged'
+    # A current installer can also install an explicitly pinned older release.
+    if [ "$without_browser" -eq 0 ] && printf '%s\n' "${version#ev }" | awk -F. '{exit !($1+0>0 || $2+0>1 || ($2+0==1 && $3+0>=53))}'; then
+        phase 'Preparing and checking Chromium preview'
+        "$stage/ev" --setup-browser > "$temp_dir/browser-output" 2> "$temp_dir/browser-error" &
+        download_pid=$!
+        if wait "$download_pid"; then
+            download_pid=
+            stop_animation
+            cat "$temp_dir/browser-output"
+        else
+            download_pid=
+            stop_animation
+            cat "$temp_dir/browser-error" >&2
+            fail 'browser setup failed; prior installation is unchanged. Rerun to retry, or use --without-browser to install just the workbench'
+        fi
+        [ "$(hash_file "$stage/ev")" = "$new_hash" ] || fail 'staged executable changed during browser setup'
+    fi
 else
     stop_animation
     printf 'Offline install: sprite cache unchanged. Missing images? Run ev --download-artwork when online, or provide --assets-dir.\n'
+    printf 'Offline install: browser setup skipped. Run ev --setup-browser later if your release supports the preview.\n'
 fi
 phase 'Publishing verified Eevee installation'
 license_hash=$(hash_file "$stage/metadata/LICENSE") || fail 'cannot hash staged LICENSE'

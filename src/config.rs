@@ -62,6 +62,9 @@ pub struct Config {
 pub enum Command {
     Run(Config),
     Download(Config),
+    SetupBrowser {
+        managed: bool,
+    },
     Export {
         data_dir: PathBuf,
         output: PathBuf,
@@ -124,6 +127,7 @@ Options:
   --images auto|cells|off Native pixels, low-res cell preview, or no image (default: auto)
   --assets-dir PATH    Local PNG directory (default: platform cache/eevee/sprites)
   --download-artwork   Download/resume nine pinned original sprites and manifest
+  --setup-browser [--managed]  Check preview; supply missing runtimes or use only pinned ones
   --layout sanctuary|linear Layout (default: sanctuary)
   --data-dir PATH      SQLite store directory (default: platform data/eevee)
   --export-data PATH   Export readable stored tasks to a new JSON file; no reset
@@ -182,6 +186,17 @@ fn parse_with(
     environment: impl Fn(&str) -> Option<OsString>,
 ) -> Result<Command, String> {
     let mut args = args.into_iter().peekable();
+    if args
+        .next_if(|argument| argument == "--setup-browser")
+        .is_some()
+    {
+        let managed = args.next_if(|value| value == "--managed").is_some();
+        return if args.next().is_none() {
+            Ok(Command::SetupBrowser { managed })
+        } else {
+            Err("usage: ev --setup-browser [--managed]".into())
+        };
+    }
     if args.peek().is_some_and(|argument| argument == "snapshot") {
         args.next();
         return parse_snapshot(args);
@@ -230,7 +245,9 @@ fn parse_with(
     let mut no_animation = false;
     let mut animation_override = None;
     let mut images = ImageMode::Auto;
-    let mut assets_dir = default_assets_dir(&environment);
+    let mut assets_dir = default_cache_dir(&environment)
+        .unwrap_or_default()
+        .join("sprites");
     let mut layout = LayoutMode::Sanctuary;
     let mut layout_explicit = false;
     let mut data_dir = default_data_dir(&environment);
@@ -599,18 +616,21 @@ fn default_data_dir(environment: &impl Fn(&str) -> Option<OsString>) -> Option<P
         .map(|path| path.join("eevee"))
 }
 
-fn default_assets_dir(environment: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(crate) fn default_cache_dir(
+    environment: &impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
     #[cfg(windows)]
     {
         if let Some(cache) = environment("LOCALAPPDATA").filter(|value| !value.is_empty()) {
-            return PathBuf::from(cache).join("eevee").join("sprites");
+            return Some(PathBuf::from(cache).join("eevee"));
         }
         if let Some(profile) = environment("USERPROFILE").filter(|value| !value.is_empty()) {
-            return PathBuf::from(profile)
-                .join("AppData")
-                .join("Local")
-                .join("eevee")
-                .join("sprites");
+            return Some(
+                PathBuf::from(profile)
+                    .join("AppData")
+                    .join("Local")
+                    .join("eevee"),
+            );
         }
         if let (Some(drive), Some(path)) = (
             environment("HOMEDRIVE").filter(|value| !value.is_empty()),
@@ -618,31 +638,28 @@ fn default_assets_dir(environment: &impl Fn(&str) -> Option<OsString>) -> PathBu
         ) {
             let mut home = drive;
             home.push(path);
-            return PathBuf::from(home)
-                .join("AppData")
-                .join("Local")
-                .join("eevee")
-                .join("sprites");
+            return Some(
+                PathBuf::from(home)
+                    .join("AppData")
+                    .join("Local")
+                    .join("eevee"),
+            );
         }
     }
     #[cfg(not(windows))]
     {
         if let Some(cache) = environment("XDG_CACHE_HOME").filter(|value| !value.is_empty()) {
-            return PathBuf::from(cache).join("eevee").join("sprites");
+            return Some(PathBuf::from(cache).join("eevee"));
         }
         if let Some(home) = environment("HOME").filter(|value| !value.is_empty()) {
             let home = PathBuf::from(home);
             #[cfg(target_os = "macos")]
-            return home
-                .join("Library")
-                .join("Caches")
-                .join("eevee")
-                .join("sprites");
+            return Some(home.join("Library").join("Caches").join("eevee"));
             #[cfg(not(target_os = "macos"))]
-            return home.join(".cache").join("eevee").join("sprites");
+            return Some(home.join(".cache").join("eevee"));
         }
     }
-    PathBuf::from("sprites")
+    None
 }
 
 #[cfg(test)]
@@ -799,6 +816,14 @@ mod tests {
         assert!(matches!(parse(&["--help"], &[]), Ok(Command::Help)));
         assert!(matches!(parse(&["-V"], &[]), Ok(Command::Version)));
         assert!(matches!(parse(&["--version"], &[]), Ok(Command::Version)));
+        for (args, expected) in [
+            (vec!["--setup-browser"], false),
+            (vec!["--setup-browser", "--managed"], true),
+        ] {
+            assert!(
+                matches!(parse_with(args.iter().map(OsString::from), |_| None), Ok(Command::SetupBrowser { managed }) if managed == expected)
+            );
+        }
         for args in [
             vec!["--theme"],
             vec!["--color"],
@@ -807,6 +832,8 @@ mod tests {
             vec!["--ascii=yes"],
             vec!["--unknown"],
             vec!["repository"],
+            vec!["--setup-browser", "--resume"],
+            vec!["--download-artwork", "--setup-browser"],
             vec!["--help", "--unknown"],
         ] {
             assert!(parse(&args, &[]).is_err(), "{args:?}");

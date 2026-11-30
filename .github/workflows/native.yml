@@ -162,6 +162,11 @@ jobs:
           python scripts/native_workflows_smoke.py \
             --binary target/release/ev${{ runner.os == 'Windows' && '.exe' || '' }} \
             --output "$NATIVE_SMOKE_OUTPUT" --profile architecture --jobs 2
+      - name: Qualify managed browser setup and local JavaScript preview
+        run: |
+          python scripts/browser_setup_smoke.py \
+            --binary target/release/ev${{ runner.os == 'Windows' && '.exe' || '' }} \
+            --output "$NATIVE_SMOKE_OUTPUT/browser"
       - name: Exercise PowerShell installer caller-host lifecycle
         shell: python
         run: |

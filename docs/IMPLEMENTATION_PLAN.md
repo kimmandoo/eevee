@@ -4,6 +4,12 @@ Updated2026-11-10. Completed immutable0.1.52 publication with the UI, web-tool, 
 
 Contract: [design rules](DESIGN_RULES.md) and [agent compatibility](AGENT_COMPATIBILITY.md). Live-provider conformance remains distinct from implemented transports and deterministic runtime proof.
 
+## Release 0.1.53 — Browser setup and workbench continuity (2026-11-30)
+
+1. Retain the already published 0.1.52 UI, permission and provider-web work and integrate the human-only preview, form and composer flow. Verify the official archive digests and executable layouts for every native target.
+2. Exercise managed setup, cache reuse, browser rendering and draft preservation from a clean user environment. Qualify the exact main source using Check and all five native jobs, including the new managed browser journey. A failed or partial run cannot be promoted.
+3. Tag only that source. Promote existing qualified packages, verify every public asset/checksum, and exercise real online installation and a genuine previous-release update without touching the host installation. Record release identity and remaining platform limits.
+
 ## Completed delivery — 0.1.52 release (2026-11-10)
 
 1. Advance Cargo/lock and dated version notes, record the source candidate and commit/push it to main. Use the existing Check and five-target native workflow for exact-source tests, lint, SDK policy, builds, offline installation and runtime qualification.

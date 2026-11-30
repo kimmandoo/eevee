@@ -1,5 +1,12 @@
 # Troubleshooting
 
+### [2026-11-30] Upgrading from before browser setup can leave the preview unavailable
+
+- **Context / Symptom:** An in-place update can install a version with `/browser` on a machine without a compatible Node/Chromium pair.
+- **Root Cause:** `ev update` runs the *old executable's embedded installer*. Version 0.1.52 and earlier know the artwork setup command, not the new browser setup command. Updating the public installer alone cannot change those old bytes.
+- **Solution:** Use the current online installer to upgrade in place, or run `ev --setup-browser` after the old updater finishes. The command checks a rendered page and reuses working runtimes or supplies pinned user-local ones. Offline installs deliberately leave the cache alone.
+- **Prevention / Reference:** Run the managed browser smoke against both a clean temporary home and its warmed cache. Do not make downloading artwork, checking for updates or simply opening the drawer silently install executables.
+
 ### [2026-11-10] Response smoke inspected an unsettled follow-up viewport
 
 - **Context / Symptom:** Downloaded public0.1.52 passed native qualification and genuine update/data retention, but `response_smoke.py` failed at the follow-up `SECOND_RESPONSE_MARKER` assertion while reporting `Following`. Retained terminal output contained the marker; an initial fix waiting for it anywhere on screen still sampled a clipped viewport that excluded the bottom visible row.

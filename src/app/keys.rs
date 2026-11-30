@@ -108,7 +108,6 @@ impl App {
                 }
                 true
             }
-            Event::Mouse(_) if self.browser.is_some() => false,
             Event::Paste(_)
                 if self.formation_inspector_active() || self.held_inspection_active() =>
             {
@@ -296,6 +295,9 @@ impl App {
             return false;
         }
         let roomy = self.width >= 60 && self.height >= 18;
+        if let Some(browser) = &self.browser {
+            return roomy && browser.scroll_lines(lines);
+        }
         let composer_text = self.overlay.is_none()
             && self.editing
             && matches!(

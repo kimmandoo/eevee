@@ -2,6 +2,10 @@
 
 ## 2026-11-30
 
+### 0.1.53
+
+- feat(install): prepared and verified the browser preview during online installation, reused compatible runtimes, and added `ev --setup-browser` for repairs and offline installations returning online.
+- fix(browser): made the mouse wheel scroll the loaded document without moving the workspace caret or activating a link.
 - fix(composer): kept long command and file searches visible while typing, restored grapheme-safe command deletion and Backspace-to-return, and made pasted file filters and newlines continue from the current draft without stale selections.
 - fix(forms): aligned the intake preview and Eevee selection with the guarded return action, removed duplicate mode labels, and returned directly to the invoking surface after enabling Auto without changing a pending request's form.
 - feat(browser): added an on-demand Chromium drawer for inspecting a local web app or reading linked documents without sending the page to a model, borrowing a signed-in profile or replacing the current draft.

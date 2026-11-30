@@ -97,7 +97,7 @@ fn parse_marker(text: &str) -> Result<Marker<'_>, String> {
     })
 }
 
-fn linked(metadata: &Metadata) -> bool {
+pub(super) fn linked(metadata: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -496,6 +496,10 @@ fn installer_environment(command: &mut Command) {
         "USERPROFILE",
         "LOCALAPPDATA",
         "APPDATA",
+        "XDG_CACHE_HOME",
+        "EEVEE_CHROME",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
         "TMPDIR",
         "TMP",
         "TEMP",
